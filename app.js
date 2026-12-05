@@ -70,9 +70,81 @@ function card(p,selection){
   const actions=selection==='all'?quick:[quick.find(x=>x[0]===selection)||[selection,INFO[selection],'door']];
   return '<article class="card"><div class="card-top"><div><span class="tag">'+esc(TYPES[p.kind]||'기타')+'</span> <span class="tag '+(isStale(p.checked)?'stale':'')+'">'+fresh(p)+'</span><h3>'+esc(p.name)+'</h3><p>마지막 확인: '+esc(p.checked||'기록 없음')+'</p></div>'+btn(p.favorite?'★':'☆','favorite',{id:p.id,cls:'icon-button',pressed:p.favorite}).replace(' type="button"',' type="button" aria-label="즐겨찾기"')+'</div><div class="actions">'+actions.filter(([k])=>has(p,k)).map(([k,n,i])=>btn(n,'quick',{id:p.id,val:k,icon:i,cls:selection!=='all'?'selected':''})).join('')+btn('수정','edit',{id:p.id,cls:'secondary'})+btn('공유','share',{id:p.id,icon:'share',cls:'secondary'})+'</div></article>';
 }
-function modal(title,html,newState){++qrTask;toast.textContent='';state=newState;$('#modal-title').textContent=title;body.innerHTML=html;icons(dialog);dialog.scrollTop=0;if(!dialog.open)dialog.showModal()}
+function modal(title,html,newState){stopWifiScan();++qrTask;toast.textContent='';state=newState;$('#modal-title').textContent=title;body.innerHTML=html;icons(dialog);dialog.scrollTop=0;if(!dialog.open)dialog.showModal()}
 function textField(name,label,value='',opts={}){return '<label class="field '+(opts.full?'full':'')+'">'+label+'<input name="'+name+'" type="'+(opts.type||'text')+'" value="'+esc(value)+'" maxlength="'+(opts.max||180)+'" '+(opts.required?'required ':'')+(opts.type==='password'?'autocomplete="new-password" spellcheck="false" ':'')+(opts.type==='date'?'max="'+dateKey()+'" ':'')+'></label>'}
-function wifiFields(p){return '<div class="form-grid">'+textField('ssid','네트워크 이름 (SSID)',p.wifi.ssid,{full:true,max:64})+'<label class="field">보안 방식<select name="mode">'+Object.entries({WPA:'WPA / WPA2 개인용',WEP:'WEP',nopass:'비밀번호 없음'}).map(([v,n])=>'<option value="'+v+'"'+(p.wifi.mode===v?' selected':'')+'>'+n+'</option>').join('')+'</select></label>'+textField('wifiPass','와이파이 비밀번호',p.wifi.pass,{type:'password',max:128})+'<label class="subtle full"><input type="checkbox" name="hidden"'+(p.wifi.hidden?' checked':'')+'> 숨겨진 네트워크</label></div>'}
+const scan={ticket:0,stream:null,timer:0};
+function stopWifiScan(){
+  ++scan.ticket;clearTimeout(scan.timer);scan.timer=0;
+  scan.stream?.getTracks().forEach(track=>track.stop());scan.stream=null;
+  const preview=$('#wifi-camera',body);
+  if(preview){preview.srcObject=null;preview.hidden=true}
+  const stopper=$('#wifi-camera-stop',body);
+  if(stopper)stopper.hidden=true;
+}
+function wifiScanNotice(message){const box=$('#wifi-scan-status',body);if(box)box.textContent=message}
+function applyWifiQR(w,form){
+  if(!dialog.open||form!==$('#editor'))return;
+  stopWifiScan();
+  form.elements.ssid.value=w.ssid;form.elements.mode.value=w.mode;
+  form.elements.wifiPass.value=w.pass;form.elements.hidden.checked=w.hidden;form.elements.today.checked=true;
+  fixMode();
+  wifiScanNotice('와이파이 정보를 채웠어요. 네트워크 이름을 확인하고 저장을 누르세요.');
+}
+async function startWifiScan(){
+  const form=$('#editor'),video=$('#wifi-camera',body);
+  if(!form||!video)return;
+  stopWifiScan();
+  if(!navigator.mediaDevices?.getUserMedia){wifiScanNotice('카메라를 열 수 없어요. Chrome으로 앱을 열거나 QR 사진을 선택하세요.');return;}
+  const ticket=scan.ticket;
+  const valid=()=>ticket===scan.ticket&&dialog.open&&form===$('#editor');
+  $('#wifi-camera-stop',body).hidden=false;
+  wifiScanNotice('카메라 권한을 허용한 뒤 와이파이 QR을 화면 중앙에 맞추세요.');
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}}});
+    if(!valid()){stream.getTracks().forEach(t=>t.stop());return;}
+    scan.stream=stream;video.srcObject=stream;video.hidden=false;
+    await video.play();
+    if(!valid())return;
+    const canvas=document.createElement('canvas'),start=performance.now();
+    let rejected='',frame=0;
+    const loop=()=>{
+      if(!valid())return;
+      if(performance.now()-start>60000){stopWifiScan();wifiScanNotice('1분 동안 QR을 읽지 못해 카메라를 껐어요. 다시 스캔하거나 QR 사진을 선택하세요.');return}
+      try{
+        const value=FavoriteWifiQR.decode(canvas,video,{longEdge:850,inverted:++frame%5===0});
+        if(value&&value!==rejected){
+          try{applyWifiQR(FavoriteWifiQR.parse(value),form);return;}
+          catch(error){rejected=value;wifiScanNotice(error.message+' 다른 QR을 비추거나 사진을 선택하세요.')}
+        }
+      }catch(error){stopWifiScan();wifiScanNotice(error.message||'QR을 읽지 못했어요.');return}
+      scan.timer=setTimeout(loop,220);
+    };
+    loop();
+  }catch(error){
+    if(!valid())return;
+    stopWifiScan();
+    const denied=['NotAllowedError','PermissionDeniedError','SecurityError'].includes(error.name);
+    wifiScanNotice(denied?'카메라 권한이 꺼져 있어요. 브라우저에서 권한을 허용하거나 QR 사진을 선택하세요.':'이 기기에서 카메라를 열지 못했어요. QR 사진을 선택하세요.');
+  }
+}
+async function scanWifiPhoto(input){
+  const file=input.files[0],form=$('#editor');
+  input.value='';
+  if(!file||!form)return;
+  stopWifiScan();const ticket=scan.ticket;
+  wifiScanNotice('사진에서 와이파이 QR을 찾고 있어요.');
+  try{
+    const result=await FavoriteWifiQR.photo(file);
+    if(scan.ticket===ticket)applyWifiQR(result,form);
+  }catch(error){
+    if(scan.ticket===ticket&&dialog.open&&form===$('#editor'))wifiScanNotice(error.message||'사진에서 QR을 읽지 못했어요.');
+  }
+}
+function wifiScanControls(){
+  return '<div class="wifi-scan full"><div class="actions">'+btn('카메라로 QR 스캔','wifi-camera',{icon:'wifi',cls:'secondary'})+btn('QR 사진 불러오기','wifi-photo',{cls:'secondary'})+'<button type="button" class="secondary" id="wifi-camera-stop" data-action="wifi-camera-stop" hidden>카메라 끄기</button></div><input type="file" id="wifi-photo-input" accept="image/*" hidden><video id="wifi-camera" class="wifi-camera" autoplay playsinline muted aria-label="와이파이 QR 카메라 미리보기" hidden></video><p class="subtle" id="wifi-scan-status" role="status">매장 연결용 QR을 읽으면 이름과 비밀번호를 채워요. 사진은 이 기기에서만 처리합니다.</p></div>';
+}
+
+function wifiFields(p){return '<div class="form-grid">'+textField('ssid','네트워크 이름 (SSID)',p.wifi.ssid,{full:true,max:64})+'<label class="field">보안 방식<select name="mode">'+Object.entries({WPA:'WPA / WPA2 개인용',SAE:'WPA3 개인용',WEP:'WEP',nopass:'비밀번호 없음'}).map(([v,n])=>'<option value="'+v+'"'+(p.wifi.mode===v?' selected':'')+'>'+n+'</option>').join('')+'</select></label>'+textField('wifiPass','와이파이 비밀번호',p.wifi.pass,{type:'password',max:128})+'<label class="subtle full"><input type="checkbox" name="hidden"'+(p.wifi.hidden?' checked':'')+'> 숨겨진 네트워크</label>'+wifiScanControls()+'</div>'}
 function toiletFields(p,keys=Object.keys(TOILETS)){return keys.map(t=>'<div class="toilet-form"><h3>'+TOILETS[t]+' 화장실</h3><div class="form-grid">'+textField(t+'Loc','위치 안내',p.toilets[t].loc,{max:160})+textField(t+'Pass','비밀번호',p.toilets[t].pass,{type:'password',max:64})+'</div></div>').join('')}
 function editor(p=blank(),part='all'){
   const main=part==='all';
@@ -88,7 +160,7 @@ function saveForm(f){
   const err=msg=>{const x=$('#form-error');x.hidden=false;x.textContent=msg};
   if(main){p.name=trimmed('name');if(!p.name){err('상호명을 입력하세요.');f.elements.name.focus();return}p.kind=v('kind');p.address=trimmed('address');p.checked=v('checked');}
   if(main||part==='wifi'){
-    p.wifi={ssid:trimmed('ssid'),pass:v('mode')==='nopass'?'':v('wifiPass'),mode:v('mode'),hidden:values.has('hidden')};
+    p.wifi={ssid:trimmed('ssid')?v('ssid'):'',pass:v('mode')==='nopass'?'':v('wifiPass'),mode:v('mode'),hidden:values.has('hidden')};
     if(p.wifi.pass&&!p.wifi.ssid){err('와이파이 비밀번호를 저장하려면 네트워크 이름도 입력하세요.');f.elements.ssid.focus();return}
   }
   if(main||part==='toilet'||Object.hasOwn(TOILETS,part)){
@@ -219,14 +291,18 @@ function applyBackup(replace){
 function actionFrom(e){return e.target.closest('button[data-action]')}
 search.addEventListener('input',()=>{filterLetter='';render()});
 search.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){const b=$('#results [data-action="quick"]'); if(b&&$('#count').textContent==='1곳'&&(parseQuery(search.value).info||info!=='all')){e.preventDefault();b.click()}}});
-dialog.addEventListener('close',()=>{if(dialog.open)return;clearBackupUrl();++qrTask;state={};body.replaceChildren();if(dialog.contains(toast)){document.body.append(toast);toast.textContent=''}});
+dialog.addEventListener('close',()=>{if(dialog.open)return;stopWifiScan();clearBackupUrl();++qrTask;state={};body.replaceChildren();if(dialog.contains(toast)){document.body.append(toast);toast.textContent=''}});
 dialog.addEventListener('click',e=>{if(e.target===dialog){const rect=dialog.getBoundingClientRect();if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom)dialog.close()}});
 document.addEventListener('submit',e=>{if(e.target.id==='editor'){e.preventDefault();saveForm(e.target)}if(e.target.id==='backup-form'){e.preventDefault();backupSubmit(e.target)}});
-document.addEventListener('change',e=>{if(state.view==='share'&&body.contains(e.target))updateShare();if(state.view==='editor'&&e.target.name==='mode')fixMode()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&scan.stream){stopWifiScan();wifiScanNotice('앱이 배경으로 이동해 카메라를 껐어요.')}});
+document.addEventListener('change',e=>{if(e.target.id==='wifi-photo-input')scanWifiPhoto(e.target);if(state.view==='share'&&body.contains(e.target))updateShare();if(state.view==='editor'&&e.target.name==='mode')fixMode()});
 document.addEventListener('click',async e=>{
   const b=actionFrom(e);if(!b)return;
   const {action:a,val:v,id}=b.dataset, p=byId(id||state.id);
   if(a==='add')editor();
+  if(a==='wifi-camera')startWifiScan();
+  if(a==='wifi-camera-stop'){stopWifiScan();wifiScanNotice('카메라를 껐어요.')}
+  if(a==='wifi-photo')$('#wifi-photo-input',body)?.click();
   if(a==='backup-menu')backupView();
   if(a==='backup-export')backupForm(true);
   if(a==='backup-import')backupForm(false);

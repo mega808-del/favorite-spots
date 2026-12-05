@@ -43,7 +43,7 @@ await close();click('.card [data-action=edit]');input('[name=name]','새 이름'
 });
 console.log(results);
 await c('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
-await c('Page.reload',{ignoreCache:true});
+await c('Page.reload');
 await retry(()=>run(()=>document.querySelector('#count')?.textContent==='2곳'));
 const desktop=await run(()=>{const saved=JSON.parse(localStorage.getItem('favorite-spots.v1'));return {fits:document.body.scrollWidth<=1280,places:saved.length,name:saved[0].name,wm:saved[0].toilets.women.pass,w:saved[0].wifi.pass,m:saved[0].toilets.men.pass}});
 a.deepEqual(desktop,{fits:true,places:2,name:'새 이름',wm:'0042',w:'new;value999',m:'0007'});
@@ -59,7 +59,7 @@ const encrypted=await run(async()=>{
  return data;
 });
 await run(()=>localStorage.removeItem('favorite-spots.v1'));
-await c('Page.reload',{ignoreCache:true});
+await c('Page.reload');
 await retry(()=>run(()=>document.querySelector('#count')?.textContent==='0곳'));
 const restored=await c('Runtime.evaluate',{expression:'('+ (async(str)=>{
  const q=s=>document.querySelector(s), click=s=>q(s).click(), wait=ms=>new Promise(r=>setTimeout(r,ms));
@@ -76,6 +76,41 @@ const restored=await c('Runtime.evaluate',{expression:'('+ (async(str)=>{
 if(restored.exceptionDetails)throw Error(restored.exceptionDetails.exception?.description||restored.exceptionDetails.text);
 a.deepEqual(restored.result.value,['새 이름','서울 테스트로 5','new;value999','0007','0042','0011']);
 console.log('encrypted backup exported and restored into a fresh browser storage; wrong password rejected');
+const scanFlow=await run(async()=>{
+ const q=s=>document.querySelector(s), click=s=>q(s).click(), wait=ms=>new Promise(r=>setTimeout(r,ms));
+ const search=q('#search');search.value='새 이름 와이파이';search.dispatchEvent(new Event('input',{bubbles:true}));
+ click('.card [data-val=wifi]');click('dialog [data-action=edit]');
+ const f=q('#editor'), before=f.elements.wifiPass.value, canvas=document.createElement('canvas');
+ async function pick(text){
+  await QRCode.toCanvas(canvas,[{data:new TextEncoder().encode(text),mode:'byte'}],{width:464,margin:4});
+  const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+  const chooser=q('#wifi-photo-input'), transfer=new DataTransfer();transfer.items.add(new File([blob],'shop-qr.png',{type:'image/png'}));chooser.files=transfer.files;chooser.dispatchEvent(new Event('change',{bubbles:true}));
+ }
+ async function seen(word){for(let i=0;i<80;i++){if(q('#wifi-scan-status')?.textContent.includes(word))return;await wait(40)}throw Error('Expected '+word+': '+q('#wifi-scan-status')?.textContent);}
+ await pick('https://example.com/menu');await seen('메뉴판');if(f.elements.wifiPass.value!==before)throw Error('Non-WiFi QR changed credentials');
+ await pick('WIFI:T:WPA;S:푸른\\;카페;P:photo\\:pass123;;');await seen('채웠어요');if(f.elements.ssid.value!=='푸른;카페'||f.elements.wifiPass.value!=='photo:pass123')throw Error('Photo credentials mismatch');
+ const original=document.createElement('canvas');await QRCode.toCanvas(original,'WIFI:T:WPA;S:Live Guest;P:camera1234;H:true;;',{width:464,margin:4});
+ canvas.width=464;canvas.height=464;const ctxt=canvas.getContext('2d');ctxt.drawImage(original,0,0);
+ const stream=canvas.captureStream(12),track=stream.getVideoTracks()[0],timer=setInterval(()=>ctxt.drawImage(original,0,0),85);
+ Object.defineProperty(navigator.mediaDevices,'getUserMedia',{configurable:true,value:async req=>{if(req.audio!==false||req.video.facingMode.ideal!=='environment')throw Error('Expected rear-camera request');return stream;}});
+ q('#wifi-scan-status').textContent='';
+ try{click('dialog [data-action=wifi-camera]');await seen('채웠어요');}
+ finally{clearInterval(timer);}
+ if(track.readyState!=='ended'||f.elements.ssid.value!=='Live Guest'||f.elements.wifiPass.value!=='camera1234'||!f.elements.hidden.checked)throw Error('Camera result or cleanup incorrect');
+ f.requestSubmit();
+ for(let i=0;i<80&&!q('img.qr')?.naturalWidth;i++)await wait(40);
+ const photo=q('img.qr');
+ if(!photo)throw Error('QR not recreated after saving scanned details');
+ const stored=JSON.parse(localStorage.getItem('favorite-spots.v1')).find(p=>p.name==='새 이름');
+ if(stored.wifi.pass!=='camera1234'||stored.toilets.men.pass!=='0007')throw Error('QR import did not save or overwrote unrelated data');
+ const qrCanvas=document.createElement('canvas');qrCanvas.width=photo.naturalWidth;qrCanvas.height=photo.naturalHeight;
+ const ctx=qrCanvas.getContext('2d');ctx.drawImage(photo,0,0);const data=ctx.getImageData(0,0,qrCanvas.width,qrCanvas.height);
+ const roundtrip=jsQR(data.data,data.width,data.height)?.data;
+ if(!roundtrip?.includes('P:camera1234;'))throw Error('New QR does not include saved Wi-Fi details');
+ return 'photo, fake live camera, credential storage, QR decode and camera shutdown passed';
+});
+console.log(scanFlow);
+
 
 }
 main().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>{sock?.close();web.kill();chrome.kill()});

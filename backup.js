@@ -22,7 +22,7 @@
       if(!record(p)||!str(p.id,128)||!/^[a-zA-Z0-9_-]+$/.test(p.id)||ids.has(p.id)||!str(p.name,100)||!p.name.trim()||
        !['cafe','food','other'].includes(p.kind)||!str(p.address,180)||typeof p.favorite!=='boolean'||
        !str(p.checked,10)||(p.checked&&(!/^\d{4}-\d{2}-\d{2}$/.test(p.checked)||!Number.isFinite(Date.parse(p.checked))||new Date(p.checked).toISOString().slice(0,10)!==p.checked))||
-       !record(w)||!str(w.ssid,64)||!str(w.pass,128)||!['WPA','WEP','nopass'].includes(w.mode)||typeof w.hidden!=='boolean'||!record(t))
+       !record(w)||!str(w.ssid,64)||!str(w.pass,128)||!['WPA','SAE','WEP','nopass'].includes(w.mode)||typeof w.hidden!=='boolean'||!record(t))
         throw Error('읽을 수 없는 장소 정보가 들어 있어 복원하지 않았어요.');
       const toilets={};
       for(const key of ['men','women','shared']){

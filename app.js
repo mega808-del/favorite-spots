@@ -209,7 +209,7 @@ function shareOptions(p,k){
 }
 function shareView(p,k='all'){
   const rows=shareOptions(p,k);
-  modal('공유할 정보 선택',mini(p)+'<div class="checks"><label><input type="checkbox" id="share-date" checked>마지막 확인일</label>'+(rows.some(r=>r.includes('data-private'))?'<label><input type="checkbox" id="allow-secret">매장이 공유를 허용한 비밀번호만 포함할게요</label>':'')+'<div class="checks" id="share-fields">'+rows.join('')+'</div></div><pre class="preview" id="share-preview"></pre><div class="actions">'+btn('카카오톡 공유','kakao',{cls:'primary'})+btn('문자 보내기','sms',{cls:'secondary'})+btn('내용 복사','share-copy',{cls:'secondary'})+'</div><p class="subtle">카카오톡은 휴대폰 공유창에서 직접 선택하세요. 이미 보낸 메시지에는 나중에 바꾼 내용이 반영되지 않아요.</p>',{id:p.id,part:k,view:'share'});updateShare();
+  modal('공유할 정보 선택',mini(p)+'<div class="checks"><label><input type="checkbox" id="share-date" checked>마지막 확인일</label>'+(rows.some(r=>r.includes('data-private'))?'<label><input type="checkbox" id="allow-secret">매장이 공유를 허용한 비밀번호만 포함할게요</label>':'')+'<div class="checks" id="share-fields">'+rows.join('')+'</div></div><pre class="preview" id="share-preview"></pre><div class="actions">'+btn('카카오톡 공유','kakao',{cls:'primary'})+btn('문자 보내기','sms',{cls:'secondary'})+btn('내용 복사','share-copy',{cls:'secondary'})+(k==='all'?btn('매장 링크 만들기','place-share',{cls:'secondary'}):'')+'</div><p class="subtle">카카오톡은 휴대폰 공유창에서 직접 선택하세요. 이미 보낸 메시지에는 나중에 바꾼 내용이 반영되지 않아요.</p>',{id:p.id,part:k,view:'share'});updateShare();
 }
 function updateShare(){
   const p=byId(state.id), permit=$('#allow-secret')?.checked;
@@ -237,7 +237,7 @@ async function shareQR(){
   $('#qr-download').click();announce('PNG를 저장했어요. 카카오톡이나 문자에 첨부하세요.');
 }
 function backupView(){
-  modal('백업 · 복원','<p class="subtle">기기를 바꾸기 전에 암호화 백업 파일을 만들어 Google Drive나 다른 안전한 곳에 보관하세요. 새 기기에서 이 파일과 백업 비밀번호가 필요해요.</p><div class="actions">'+btn('백업 파일 만들기','backup-export',{cls:'primary',disabled:!places.length||loadFailed})+btn('백업에서 복원','backup-import',{cls:'secondary'})+'</div><p class="subtle">이 기능은 파일을 직접 옮기는 방식이에요. 기록이 바뀌면 새 백업을 만들어야 하며, 백업 비밀번호를 잊으면 파일을 열 수 없어요.</p>',{view:'backup-menu'});
+  modal('백업 · 복원','<p class="subtle">백업은 암호화 파일로 저장됩니다. 브라우저는 보통 다운로드 폴더에, 갤럭시 앱은 저장 화면에서 직접 선택한 폴더에 저장합니다. 새 폰으로 옮기려면 파일을 Google Drive 등 본인 저장소에 따로 보관하세요.</p><div class="actions">'+btn('백업 파일 만들기','backup-export',{cls:'primary',disabled:!places.length||loadFailed})+btn('백업에서 복원','backup-import',{cls:'secondary'})+'</div><p class="subtle">이 기능은 파일을 직접 옮기는 방식이에요. 기록이 바뀌면 새 백업을 만들어야 하며, 백업 비밀번호를 잊으면 파일을 열 수 없어요.</p>',{view:'backup-menu'});
 }
 function backupForm(exporting){
   const mode=exporting?'export':'import';
@@ -289,18 +289,168 @@ function applyBackup(replace){
   dialog.close();announce(result.length+'곳의 기록이 저장됐어요.');
 }
 
+function placeShareView(p){
+  const pws=[['wifi','와이파이',p.wifi.pass],...Object.keys(TOILETS).map(k=>[k,TOILETS[k]+' 화장실',p.toilets[k].pass])].filter(([, ,v])=>v);
+  const extras=pws.length?'<details><summary>손님용 비밀번호도 보내기</summary><fieldset><legend>암호로 보호하는 링크</legend><p class="subtle">매장이 다른 손님에게 전달해도 된다고 허용한 비밀번호만 선택하세요. 이 링크의 암호는 받는 사람에게 따로 알려주세요.</p><div class="checks"><label><input type="checkbox" id="place-secret-allow">선택할 비밀번호는 매장에서 공유를 허용했어요</label>'+pws.map(([k,n])=>'<label><input type="checkbox" name="secret" value="'+k+'" disabled>'+esc(n)+' 비밀번호</label>').join('')+'</div><label class="field">링크 암호 (10자 이상)<input name="sharePassword" type="password" minlength="10" maxlength="256" autocomplete="new-password" disabled></label></fieldset></details>':'';
+  modal('매장 링크 만들기',mini(p)+'<p>이 매장 한 곳의 상호, 주소, 와이파이 이름, 화장실 위치와 확인일을 보냅니다. 비밀번호는 기본으로 제외합니다.</p><form id="place-share-form">'+extras+'<p class="error" id="place-error" role="status"></p><div class="actions"><button type="submit" class="primary">보낼 링크 준비</button>'+btn('취소','close',{cls:'secondary'})+'</div></form>',{view:'place-share',id:p.id});
+}
+function placeShareUpdate(form){
+ const allow=$('#place-secret-allow',form)?.checked;
+ $$('input[name=secret]',form).forEach(field=>{field.disabled=!allow;if(!allow)field.checked=false});
+ const pass=form.elements.sharePassword;
+ if(pass){pass.disabled=!$('input[name=secret]:checked',form);pass.required=!pass.disabled;}
+}
+async function finishPlaceShare(form){
+ const p=byId(state.id),old=state,status=$('#place-error',form),submit=$('button[type=submit]',form);
+ if(!p)return;
+ const allowed=$('#place-secret-allow',form)?.checked;
+ const secrets=allowed?new Set($$('input[name=secret]:checked',form).map(i=>i.value)):new Set();
+ submit.disabled=true;status.textContent='';
+ try{
+  let url;
+  if(secrets.size){
+   const item=FavoritePlaceShare.sanitize(p,true);
+   if(!secrets.has('wifi'))item.wifi.pass='';
+   for(const k of Object.keys(TOILETS))if(!secrets.has(k))item.toilets[k].pass='';
+   url=FavoritePlaceShare.makeSecure(await FavoriteBackup.encrypt([item],form.elements.sharePassword.value));
+  }else url=FavoritePlaceShare.make(p);
+  if(state!==old||!dialog.open)return;
+  modal('매장 링크 보내기',mini(p)+'<p class="subtle">'+(secrets.size?'선택한 비밀번호를 암호화했습니다. 링크와 암호를 같은 메시지에 보내지 마세요.':'비밀번호가 없는 링크입니다. 받은 사람이 링크를 열어 자기 수첩에 저장할 수 있어요.')+'</p><div class="actions">'+btn('공유하기','place-send',{cls:'primary',icon:'share'})+btn('링크 복사','place-copy',{cls:'secondary'})+'</div>',{view:'place-send',url});
+ }catch(e){if(state===old&&dialog.open)status.textContent=e.message;}
+ finally{if(state===old)submit.disabled=false}
+}
+async function sendPlaceLink(url){
+ if(window.FavoriteAndroid?.sharePlace?.(url))return;
+ if(navigator.share)try{await navigator.share({title:'단골수첩 매장 공유',url});return}catch(e){if(e.name==='AbortError')return}
+ await copy(url,'링크를 복사했어요. 카카오톡이나 문자에 붙여넣으세요.');
+}
+function receivePlaceView(){
+ modal('받은 매장 가져오기','<p class="subtle">카카오톡이나 문자로 받은 단골수첩 매장 링크를 붙여넣으세요. 내용을 확인한 뒤 내 수첩에 추가합니다.</p><label class="field">또는 매장 공유 파일 선택<input id="places-file-in" type="file" accept=".fspshare,application/octet-stream,application/json"></label><form id="place-receive-form"><label class="field">매장 링크<textarea class="copy-area" name="url" maxlength="11000" rows="3" required></textarea></label><p class="error" id="place-error" role="status"></p><div class="actions"><button type="submit" class="primary">내용 확인</button></div></form>',{view:'place-receive'});
+}
+function startPlaceImport(text){
+ const data=FavoritePlaceShare.unpack(text);
+ if(!data.encrypted){placeImportPreview(data.place,false);return;}
+ modal('암호로 보호된 매장 링크','<p class="subtle">보낸 사람이 알려준 링크 암호를 입력하세요.</p><form id="place-unlock-form"><label class="field">링크 암호<input name="password" type="password" minlength="10" maxlength="256" autocomplete="off" required></label><p class="error" id="place-error" role="status"></p><div class="actions"><button type="submit" class="primary">내용 확인</button>'+btn('취소','close',{cls:'secondary'})+'</div></form>',{view:'place-unlock',encrypted:data.encrypted});
+}
+async function unlockPlace(form){
+ const old=state,submit=$('button[type=submit]',form),status=$('#place-error',form);
+ submit.disabled=true;status.textContent='링크를 열고 있어요.';
+ try{
+  const list=await FavoriteBackup.decrypt(old.encrypted,form.elements.password.value);
+  if(old.batch){if(!list.length||list.some((p,i)=>p.id!=='shared-place-'+(i+1)))throw Error('매장 공유 파일만 가져올 수 있어요.');if(state===old&&dialog.open)placesPreview(list,true);}
+  else {if(list.length!==1||list[0].id!=='shared-place')throw Error('매장 링크 한 곳만 가져올 수 있어요.');if(state===old&&dialog.open)placeImportPreview(list[0],true);}
+ }catch(e){if(state===old&&dialog.open)status.textContent=e.message;}
+ finally{if(state===old)submit.disabled=false;}
+}
+function placeImportPreview(p,secret){
+ const fields=[p.address&&'주소: '+p.address,p.wifi.ssid&&'와이파이: '+p.wifi.ssid,...Object.keys(TOILETS).map(k=>p.toilets[k].loc&&TOILETS[k]+' 화장실 위치: '+p.toilets[k].loc),p.checked&&'확인일: '+p.checked].filter(Boolean);
+ const duplicate=places.some(x=>FavoritePlaceShare.duplicate(x,p));
+ const passwordCount=[p.wifi.pass,...Object.values(p.toilets).map(x=>x.pass)].filter(Boolean).length;
+ modal('받은 매장 확인','<h3>'+esc(p.name)+'</h3><pre class="preview">'+fields.map(esc).join('\n')+'</pre><p class="subtle">'+(secret&&passwordCount?'암호로 보호된 비밀번호 '+passwordCount+'개가 함께 저장됩니다.':'이 링크에는 비밀번호가 없습니다.')+'</p>'+(duplicate?'<p class="subtle">같은 매장이 이미 있어요. 기존 기록은 덮어쓰지 않습니다.</p>':'')+'<div class="actions">'+btn('내 수첩에 추가','place-add',{cls:'primary',disabled:duplicate})+btn('취소','close',{cls:'secondary'})+'</div>',{view:'place-preview',incoming:p});
+}
+function saveImportedPlace(){
+ const p=state.incoming;
+ if(state.view!=='place-preview'||!p)return;
+ const additions=FavoritePlaceShare.diff(places,Array.isArray(p)?p:[p]);if(!additions.length)return;
+ const items=additions.map(row=>({...row,id:self.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)}));
+ if(!persist([...places,...items]))return;
+ search.value='';category=info='all';filterLetter='';favorites=false;render();
+ dialog.close();announce('받은 매장 '+items.length+'곳을 내 수첩에 추가했어요.');
+}
+function openPlaceHash(){
+ if(!/^#place(?:-secure)?=/.test(location.hash))return;
+ const code=location.hash;
+ try{history.replaceState(history.state,'',location.pathname+location.search)}catch{}
+ try{startPlaceImport(code)}catch(e){announce(e.message)}
+}
+
+function placeHub(){
+ modal('매장 보내기 · 받기','<p class="subtle">한 곳만 보내려면 그 매장 카드의 공유를 누르세요. 이곳에서는 내 전체 매장을 한 파일로 보내거나, 다른 사람이 보낸 파일·링크를 가져올 수 있어요.</p><div class="actions">'+btn('전체 매장 보내기','places-all',{cls:'primary',disabled:!places.length||loadFailed})+btn('받은 매장 가져오기','place-receive',{cls:'secondary'})+'</div>',{view:'place-hub'});
+}
+function placesAll(){
+ if(!places.length||loadFailed)return;
+ const pws=[['wifi','와이파이'],...Object.keys(TOILETS).map(k=>[k,TOILETS[k]+' 화장실'])].filter(([k])=>places.some(p=>k==='wifi'?p.wifi.pass:p.toilets[k].pass));
+ const extras=pws.length?'<details><summary>손님용 비밀번호도 보내기</summary><fieldset><legend>암호가 필요한 공유 파일</legend><p class="subtle">선택한 종류의 비밀번호가 여러 매장에서 넘어갑니다. 모두 매장에서 공유를 허용했는지 확인하세요. 허용 여부가 서로 다르면 한 곳씩 보내세요.</p><div class="checks"><label><input type="checkbox" id="place-secret-allow">선택할 비밀번호는 모든 해당 매장에서 공유를 허용했어요</label>'+pws.map(([k,n])=>'<label><input type="checkbox" name="secret" value="'+k+'" disabled>'+esc(n)+' 비밀번호</label>').join('')+'</div><label class="field">공유 파일 암호 (10자 이상)<input name="sharePassword" type="password" minlength="10" maxlength="256" autocomplete="new-password" disabled></label></fieldset></details>':'';
+ modal('전체 매장 보내기','<p>내 수첩 '+places.length+'곳을 공유 파일로 만듭니다. 비밀번호와 즐겨찾기 표시는 기본으로 빠집니다.</p><form id="places-all-form">'+extras+'<p id="place-error" class="error" role="status"></p><div class="actions"><button type="submit" class="primary">공유 파일 준비</button>'+btn('취소','close',{cls:'secondary'})+'</div></form>',{view:'places-all'});
+}
+async function finishPlacesAll(form){
+ const old=state,status=$('#place-error',form),submit=$('button[type=submit]',form);
+ const secret=$('#place-secret-allow',form)?.checked?new Set($$('input[name=secret]:checked',form).map(i=>i.value)):new Set();
+ submit.disabled=true;
+ try{
+  let enc='';
+  if(secret.size){
+   status.textContent='선택한 정보를 암호화하고 있어요.';
+   const records=places.map((p,i)=>{
+    const x=FavoritePlaceShare.sanitize(p,true);x.id='shared-place-'+(i+1);
+    if(!secret.has('wifi'))x.wifi.pass='';
+    for(const k of Object.keys(TOILETS))if(!secret.has(k))x.toilets[k].pass='';
+    return x;
+   });
+   enc=await FavoriteBackup.encrypt(records,form.elements.sharePassword.value);
+  }
+  const data=FavoritePlaceShare.makeFile(places,enc);
+  if(state!==old||!dialog.open)return;
+  const file=new File([data],'favorite-spots-shared.fspshare',{type:'application/octet-stream'});
+  modal('전체 매장 공유 파일','<p class="subtle">'+(secret.size?'비밀번호가 포함된 암호화 파일입니다. 받는 사람에게 암호를 별도로 알려주세요.':'비밀번호가 포함되지 않은 공유 파일입니다. 받는 사람에게 파일을 보내세요.')+'</p><div class="actions">'+btn('파일 공유','places-send',{cls:'primary',icon:'share'})+'<a class="button secondary" id="places-download" download="favorite-spots-shared.fspshare">파일 저장</a></div>',{view:'places-send',file});
+  clearBackupUrl();backupUrl=URL.createObjectURL(file);$('#places-download').href=backupUrl;
+ }catch(e){if(state===old&&dialog.open)status.textContent=e.message;}
+ finally{if(state===old)submit.disabled=false;}
+}
+async function sendPlacesFile(){
+ const file=state.file;if(!file)return;
+ if(window.FavoriteAndroid?.sharePlacesFile?.(file))return;
+ if(navigator.canShare?.({files:[file]}))try{await navigator.share({files:[file]});return}catch(e){if(e.name==='AbortError')return}
+ $('#places-download').click();announce('파일을 저장했어요. 카카오톡 등에서 파일을 첨부하세요.');
+}
+async function readPlacesFile(input){
+ const file=input.files[0],old=state,status=$('#place-error');
+ if(!file||!status)return;
+ try{
+  if(file.size>FavoritePlaceShare.FILE_MAX)throw Error('8MB 이하의 매장 공유 파일을 선택하세요.');
+  const data=FavoritePlaceShare.unpackFile(await file.text());
+  if(state!==old||!dialog.open)return;
+  if(data.encrypted)openBatchUnlock(data.encrypted);
+  else placesPreview(data.places,false);
+ }catch(e){if(state===old&&dialog.open)status.textContent=e.message;}
+ finally{input.value='';}
+}
+function openBatchUnlock(encrypted){
+ modal('암호로 보호된 매장 파일','<p class="subtle">보낸 사람이 알려준 공유 파일 암호를 입력하세요.</p><form id="place-unlock-form"><label class="field">파일 암호<input name="password" type="password" minlength="10" maxlength="256" autocomplete="off" required></label><p class="error" id="place-error" role="status"></p><div class="actions"><button type="submit" class="primary">내용 확인</button>'+btn('취소','close',{cls:'secondary'})+'</div></form>',{view:'place-unlock',encrypted,batch:true});
+}
+function placesPreview(list,secret){
+ const additions=FavoritePlaceShare.diff(places,list);
+ const preview=list.map(p=>esc(p.name+(p.address?' · '+p.address:''))).join('\n');
+ const count=list.reduce((n,p)=>n+[p.wifi.pass,...Object.values(p.toilets).map(x=>x.pass)].filter(Boolean).length,0);
+ modal('받은 매장 확인','<p><strong>받은 매장 '+list.length+'곳</strong> · 새로 추가 '+additions.length+'곳</p><p class="subtle">중복 '+(list.length-additions.length)+'곳은 건너뛰고 기존 기록은 유지합니다. '+(secret&&count?'암호로 보호된 비밀번호가 포함돼 있어요.':'비밀번호는 포함되지 않았어요.')+'</p><pre class="preview place-list-preview">'+preview+'</pre><div class="actions">'+btn('새 매장 '+additions.length+'곳 추가','place-add',{cls:'primary',disabled:!additions.length})+btn('취소','close',{cls:'secondary'})+'</div>',{view:'place-preview',incoming:list});
+}
+
 function actionFrom(e){return e.target.closest('button[data-action]')}
 search.addEventListener('input',()=>{filterLetter='';render()});
 search.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){const b=$('#results [data-action="quick"]'); if(b&&$('#count').textContent==='1곳'&&(parseQuery(search.value).info||info!=='all')){e.preventDefault();b.click()}}});
 dialog.addEventListener('close',()=>{if(dialog.open)return;stopWifiScan();clearBackupUrl();++qrTask;state={};body.replaceChildren();if(dialog.contains(toast)){document.body.append(toast);toast.textContent=''}});
 dialog.addEventListener('click',e=>{if(e.target===dialog){const rect=dialog.getBoundingClientRect();if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom)dialog.close()}});
-document.addEventListener('submit',e=>{if(e.target.id==='editor'){e.preventDefault();saveForm(e.target,e.submitter?.dataset.connect==='yes')}if(e.target.id==='backup-form'){e.preventDefault();backupSubmit(e.target)}});
+document.addEventListener('submit',e=>{if(e.target.id==='editor'){e.preventDefault();saveForm(e.target,e.submitter?.dataset.connect==='yes')}if(e.target.id==='backup-form'){e.preventDefault();backupSubmit(e.target)}
+ if(e.target.id==='place-share-form'){e.preventDefault();finishPlaceShare(e.target)}
+ if(e.target.id==='places-all-form'){e.preventDefault();finishPlacesAll(e.target)}
+ if(e.target.id==='place-receive-form'){e.preventDefault();try{startPlaceImport(e.target.elements.url.value.trim())}catch(error){$('#place-error').textContent=error.message}}
+ if(e.target.id==='place-unlock-form'){e.preventDefault();unlockPlace(e.target)}});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&scan.stream){stopWifiScan();wifiScanNotice('앱이 배경으로 이동해 카메라를 껐어요.')}});
-document.addEventListener('change',e=>{if(e.target.id==='wifi-photo-input')scanWifiPhoto(e.target);if(state.view==='share'&&body.contains(e.target))updateShare();if(state.view==='editor'&&e.target.name==='mode')fixMode()});
+document.addEventListener('change',e=>{if(e.target.id==='wifi-photo-input')scanWifiPhoto(e.target);
+ if(e.target.id==='places-file-in')readPlacesFile(e.target);
+ const placeForm=e.target.closest('#place-share-form,#places-all-form');if(placeForm)placeShareUpdate(placeForm);if(state.view==='share'&&body.contains(e.target))updateShare();if(state.view==='editor'&&e.target.name==='mode')fixMode()});
 document.addEventListener('click',async e=>{
   const b=actionFrom(e);if(!b)return;
   const {action:a,val:v,id}=b.dataset, p=byId(id||state.id);
   if(a==='add')editor();
+  if(a==='place-hub')placeHub();
+  if(a==='places-all')placesAll();
+  if(a==='places-send')sendPlacesFile();
+  if(a==='place-share'&&p)placeShareView(p);
+  if(a==='place-receive')receivePlaceView();
+  if(a==='place-send'&&state.url)sendPlaceLink(state.url);
+  if(a==='place-copy'&&state.url)copy(state.url,'매장 링크를 복사했어요.');
+  if(a==='place-add')saveImportedPlace();
   if(a==='wifi-camera')startWifiScan();
   if(a==='wifi-camera-stop'){stopWifiScan();wifiScanNotice('카메라를 껐어요.')}
   if(a==='wifi-photo')$('#wifi-photo-input',body)?.click();
@@ -332,5 +482,6 @@ document.addEventListener('click',async e=>{
   if(a==='qr-share'&&window.confirm('이 QR에는 와이파이 접속 정보가 들어 있어요. 매장이 공유를 허용한 QR인가요?'))shareQR();
 });
 icons();render();if(loadFailed)announce('저장된 정보를 읽지 못했어요. 기존 데이터는 덮어쓰지 않았어요.');
+openPlaceHash();window.addEventListener('hashchange',openPlaceHash);
 if(!window.FavoriteAndroid&&'serviceWorker' in navigator&&/^https?:$/.test(location.protocol))navigator.serviceWorker.register('./sw.js').catch(()=>{});
 }

@@ -55,6 +55,13 @@
  }
  window.FavoriteAndroid={
   get ready(){return !!port;},
+  sharePlace(url){return port?post({type:'placeLink',url}):false;},
+  sharePlacesFile(file){
+   if(!port)return false;
+   const read=new FileReader();
+   read.onload=()=>post({type:'placesFile',data:String(read.result).split(',')[1]});
+   read.onerror=()=>flash('fileError');read.readAsDataURL(file);return true;
+  },
   connect(wifi){id=String(++counter);ssid=wifi.ssid;show('opening');post({type:'connect',id,wifi:{ssid,pass:wifi.pass,mode:wifi.mode,hidden:!!wifi.hidden}});}
  };
  window.addEventListener('message',function bind(event){
@@ -69,7 +76,7 @@
  });
  document.addEventListener('click',async event=>{
   const a=event.target.closest('a[download]');
-  if(!a||!port||!['backup-save','qr-download'].includes(a.id)||!['blob:','data:'].some(x=>a.href.startsWith(x)))return;
+  if(!a||!port||!['backup-save','qr-download','places-download'].includes(a.id)||!['blob:','data:'].some(x=>a.href.startsWith(x)))return;
   event.preventDefault();
   try{
    const file=await (await fetch(a.href)).blob();

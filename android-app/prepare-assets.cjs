@@ -2,7 +2,7 @@
 const fs=require('node:fs'),path=require('node:path');
 const root=path.resolve(__dirname,'..');
 const out=path.resolve(process.argv[2]), res=path.resolve(process.argv[3]);
-const files=['index.html','app.js','style.css','wifi-qr.js','backup.js','manifest.webmanifest','icon.svg','icon-192.png','icon-512.png','icon-maskable.png','vendor/jsQR.js','vendor/qrcode.min.js','vendor/jsQR-LICENSE.txt','vendor/NOTICES.txt'];
+const files=['index.html','app.js','style.css','wifi-qr.js','backup.js','place-share.js','manifest.webmanifest','icon.svg','icon-192.png','icon-512.png','icon-maskable.png','vendor/jsQR.js','vendor/qrcode.min.js','vendor/jsQR-LICENSE.txt','vendor/NOTICES.txt'];
 for(const f of files){
  const dest=path.join(out,f);fs.mkdirSync(path.dirname(dest),{recursive:true});fs.copyFileSync(path.join(root,f),dest);
 }

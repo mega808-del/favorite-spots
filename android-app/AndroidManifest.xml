@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
- package="app.favoritespots.notebook" android:versionCode="100" android:versionName="1.0.0">
+ package="app.favoritespots.notebook" android:versionCode="101" android:versionName="1.1.0">
  <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="35"/>
  <uses-permission android:name="android.permission.INTERNET"/>
  <uses-permission android:name="android.permission.CAMERA"/>
@@ -10,6 +10,8 @@
  <uses-feature android:name="android.hardware.camera.any" android:required="false"/>
  <application android:label="단골수첩" android:icon="@drawable/ic_notebook" android:allowBackup="false"
   android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+  <provider android:name=".PlaceShareProvider" android:authorities="app.favoritespots.notebook.place-share"
+   android:exported="false" android:grantUriPermissions="true"/>
   <activity android:name=".MainActivity" android:exported="true"
    android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode" android:windowSoftInputMode="adjustResize">
    <intent-filter>

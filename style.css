@@ -5,3 +5,5 @@ dialog{width:min(520px,calc(100% - 24px));max-height:calc(100dvh - 26px);padding
 .top-actions{display:flex;align-items:center;gap:6px}.top-actions .secondary{padding-inline:11px}@media(max-width:370px){.top-actions .secondary,.top-actions .add{font-size:13px;padding-inline:8px}.brand{gap:6px;font-size:18px}.brand-icon{padding:8px}}
 
 .wifi-scan{padding-top:5px}.wifi-camera{display:block;width:100%;aspect-ratio:4/3;max-height:42dvh;object-fit:contain;background:#172d25;border-radius:10px;margin-top:9px}.wifi-scan p{margin-bottom:2px}
+
+.list-tools{display:flex;justify-content:end;flex-wrap:wrap;gap:5px} .list-tools button{white-space:nowrap}.place-list-preview{max-height:240px;overflow:auto}.modal summary{cursor:pointer;font-weight:650}@media(max-width:440px){.list-title{align-items:flex-start}.list-tools button{font-size:12px;min-height:36px;padding:5px 7px}.list-title h2{font-size:21px}}

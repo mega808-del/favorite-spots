@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.ClipData;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.net.wifi.SupplicantState;
@@ -34,6 +35,8 @@ import android.widget.FrameLayout;
 import org.json.JSONObject;
 import java.io.ByteArrayInputStream;
 import java.io.OutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -102,7 +105,7 @@ public final class MainActivity extends Activity {
                 Uri u=req.getUrl();
                 if(local(u)&&"GET".equals(req.getMethod())){
                     String p=u.getPath();
-                    if(p!=null&&p.matches("/assets/(?:index\\.html|app\\.js|style\\.css|wifi-qr\\.js|backup\\.js|native-wifi\\.js|icon\\.svg|icon-192\\.png|icon-512\\.png|icon-maskable\\.png|manifest\\.webmanifest|vendor/(?:jsQR|qrcode\\.min)\\.js)")){
+                    if(p!=null&&p.matches("/assets/(?:index\\.html|app\\.js|style\\.css|wifi-qr\\.js|backup\\.js|place-share\\.js|native-wifi\\.js|icon\\.svg|icon-192\\.png|icon-512\\.png|icon-maskable\\.png|manifest\\.webmanifest|vendor/(?:jsQR|qrcode\\.min)\\.js)")){
                         String name=p.substring("/assets/".length());
                         String mime=name.endsWith(".js")?"text/javascript":name.endsWith(".css")?"text/css":name.endsWith(".png")?"image/png":name.endsWith(".svg")?"image/svg+xml":name.endsWith(".webmanifest")?"application/manifest+json":"text/html";
                         Map<String,String> h=new HashMap<>();
@@ -160,6 +163,8 @@ public final class MainActivity extends Activity {
                 case "connect": if(id.matches("[0-9]{1,12}"))connect(id,o.getJSONObject("wifi")); break;
                 case "verify": if(id.equals(activeId)&&!target.isEmpty()&&target.equals(o.optString("ssid")))askVerify(id,target); break;
                 case "settings": try{startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS));}catch(ActivityNotFoundException ignored){} break;
+                case "placeLink": sharePlaceLink(o.optString("url")); break;
+                case "placesFile": sharePlaceFile(o.optString("data")); break;
                 case "file": createFile(o.optString("name"),o.optString("data")); break;
             }
         }catch(Exception ignored){}
@@ -247,13 +252,46 @@ public final class MainActivity extends Activity {
             },"favorite-file").start();
         }
     }
+    private void sharePlaceLink(String link){
+        if(!link.matches("https://mega808-del\\.github\\.io/favorite-spots/#place(?:-secure)?=[A-Za-z0-9_-]{1,10000}"))return;
+        try{startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,link),"매장 링크 보내기"));}
+        catch(ActivityNotFoundException e){send("file","","fileError");}
+    }
+    private void sharePlaceFile(String payload){
+        if(payload.isEmpty()||payload.length()>11200000){send("file","","fileError");return;}
+        new Thread(()->{
+            File file=null;
+            try{
+                byte[] bytes=Base64.decode(payload,Base64.DEFAULT);
+                if(bytes.length>8388608)throw new IllegalArgumentException();
+                File directory=new File(getCacheDir(),"place-share");
+                if(!directory.isDirectory()&&!directory.mkdirs())throw new java.io.IOException();
+                File[] old=directory.listFiles();
+                if(old!=null)for(File f:old)if(f.getName().matches("[0-9a-f-]{36}\\.fspshare")&&System.currentTimeMillis()-f.lastModified()>86400000L)f.delete();
+                String token=java.util.UUID.randomUUID().toString();
+                file=new File(directory,token+".fspshare");
+                try(FileOutputStream out=new FileOutputStream(file)){out.write(bytes);}
+                Uri uri=Uri.parse("content://"+getPackageName()+".place-share/"+token+"/"+PlaceShareProvider.NAME);
+                ui.post(()->{
+                    if(isFinishing()||isDestroyed())return;
+                    try{
+                        Intent send=new Intent(Intent.ACTION_SEND).setType("application/octet-stream").putExtra(Intent.EXTRA_STREAM,uri);
+                        send.setClipData(ClipData.newUri(getContentResolver(),PlaceShareProvider.NAME,uri));
+                        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        startActivity(Intent.createChooser(send,"전체 매장 파일 보내기"));
+                    }catch(ActivityNotFoundException ex){send("file","","fileError");}
+                });
+            }catch(Exception ex){if(file!=null)file.delete();ui.post(()->send("file","","fileError"));}
+        },"favorite-place-share").start();
+    }
+
     private void createFile(String name,String payload){
         boolean backup=name.matches("favorite-spots-[0-9]{4}-[0-9]{2}-[0-9]{2}\\.fspbackup");
-        if(pendingFile!=null||(!backup&&!"wifi-qr.png".equals(name))||payload.length()>11200000){send("file","","fileError");return;}
+        boolean share=PlaceShareProvider.NAME.equals(name);if(pendingFile!=null||(!backup&&!share&&!"wifi-qr.png".equals(name))||payload.length()>11200000){send("file","","fileError");return;}
         try{
             pendingFile=Base64.decode(payload,Base64.DEFAULT);
             if(pendingFile.length>8388608)throw new IllegalArgumentException();
-            Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(backup?"application/octet-stream":"image/png").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,name);
+            Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(backup||share?"application/octet-stream":"image/png").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,name);
             startActivityForResult(i,WRITE);
         }catch(Exception e){pendingFile=null;send("file","","fileError");}
     }

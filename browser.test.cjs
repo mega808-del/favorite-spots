@@ -140,6 +140,37 @@ const nativeFlow=await run(async()=>{
  return 'Native-only save and connect: saved, cancellation, failure, unverified and confirmed states passed';
 });
 console.log(nativeFlow);
+const sharedFlow=await run(async()=>{
+ const q=s=>document.querySelector(s), click=s=>{const el=q(s);if(!el)throw Error('Missing '+s);el.click();}, wait=ms=>new Promise(r=>setTimeout(r,ms));
+ const records=()=>JSON.parse(localStorage.getItem('favorite-spots.v1'));
+ if(q('#dialog').open)click('dialog [data-action=close]');await wait(55);
+ const p=records()[0],existing=records().length;
+ let sentUrl='',sentFile;
+ if(window.FavoriteAndroid){FavoriteAndroid.sharePlace=url=>{sentUrl=url;return true};FavoriteAndroid.sharePlacesFile=f=>{sentFile=f;return true};}
+ const match=[...document.querySelectorAll('.card')].find(c=>c.querySelector('h3').textContent===p.name);
+ match.querySelector('[data-action=share]').click();click('dialog [data-action=place-share]');
+ if(q('#place-share-form input[name=secret]')&&!q('#place-share-form input[name=secret]').disabled)throw Error('Secrets opted in by default');
+ q('#place-share-form').requestSubmit();click('dialog [data-action=place-send]');
+ if(!FavoritePlaceShare.unpack(sentUrl).place||FavoritePlaceShare.unpack(sentUrl).place.wifi.pass)throw Error('Single share includes secrets');
+ click('dialog [data-action=close]');await wait(40);click('[data-action=place-hub]');click('dialog [data-action=places-all]');
+ q('#places-all-form').requestSubmit();click('dialog [data-action=places-send]');
+ if(!sentFile||FavoritePlaceShare.unpackFile(await sentFile.text()).places.length!==existing)throw Error('Batch export missing entries');
+ const other={...p,id:'other',name:'보낸 매장',address:'서울 새 주소 35',wifi:{...p.wifi,pass:'not shared'}};
+ click('dialog [data-action=close]');await wait(40);click('[data-action=place-hub]');click('dialog [data-action=place-receive]');
+ const input=q('#places-file-in'), t=new DataTransfer();
+ t.items.add(new File([FavoritePlaceShare.makeFile([p,other])],'favorite-spots-shared.fspshare',{type:'application/octet-stream'}));input.files=t.files;input.dispatchEvent(new Event('change',{bubbles:true}));
+ for(let i=0;i<60&&!q('dialog [data-action=place-add]');i++)await wait(40);
+ if(!q('#modal-body').textContent.includes('중복 1곳')||records().length!==existing)throw Error('Import saved without user approval or failed duplicate check');
+ click('dialog [data-action=place-add]');await wait(40);
+ if(records().length!==existing+1||!records().find(a=>a.name==='보낸 매장')||records().find(a=>a.id===p.id).wifi.pass!==p.wifi.pass)throw Error('Import overwrote existing data');
+ const direct=FavoritePlaceShare.make({...other,name:'직접 연 링크'});
+ location.hash=new URL(direct).hash;
+ for(let i=0;i<60&&!(q('#dialog').open&&q('#modal-body').textContent.includes('직접 연 링크'));i++)await wait(40);
+ if(!q('#modal-body').textContent.includes('직접 연 링크')||records().length!==existing+1)throw Error('Direct link did not preview');
+ return 'single link, whole file, duplicate handling and no automatic save passed';
+});
+console.log(sharedFlow);
+
 
 
 

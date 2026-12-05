@@ -135,7 +135,7 @@ try{const saved=localStorage.getItem(KEY);if(saved){places=JSON.parse(saved);if(
 try{const saved=localStorage.getItem(SETTINGS_KEY);if(saved)settings=normalizeSettings(JSON.parse(saved));}catch{settings=normalizeSettings(null);}
 const newKey=prefix=>labelId(prefix,Date.now().toString(36)+Math.random().toString(36).slice(2),new Set([...settings.categories,...settings.fields].map(x=>x.id)));
 const categoryOptions=()=>Object.fromEntries([...Object.entries(BUILTIN_KIND),...settings.categories.map(c=>[c.id,c.label])]);
-const infoOptions=(selected)=>{const rows=Object.entries(INFO).filter(([k])=>!Object.hasOwn(TOILETS,k)||k===selected);const extra=settings.fields.filter(f=>isFieldKey(f.id)&&(places.some(p=>hasField(p,f.id))||selected===f.id)).map(f=>[f.id,f.label]);return [...rows.slice(0,4),...extra,...rows.slice(4)]};
+const infoOptions=(selected)=>{const rows=Object.entries(INFO).filter(([k])=>!Object.hasOwn(TOILETS,k)||k===selected);const extra=settings.fields.filter(f=>isFieldKey(f.id)&&(places.some(p=>hasField(p,f.id))||selected===f.id)).map(f=>[f.id,f.label]);return [...rows,...extra]};
 const dialog=$('#dialog'), body=$('#modal-body'), toast=$('#toast'), search=$('#search');
 let category='all', info='all', filterLetter='', favorites=false, state={}, toastTimer, qrTask=0;
 const btn=(label,action,opts={})=>'<button type="button" class="'+(opts.cls||'')+'" data-action="'+action+'"'+(opts.val?' data-val="'+esc(opts.val)+'"':'')+(opts.id?' data-id="'+esc(opts.id)+'"':'')+(opts.pressed!==undefined?' aria-pressed="'+opts.pressed+'"':'')+(opts.disabled?' disabled':'')+'>'+(opts.icon?'<i data-icon="'+opts.icon+'"></i> ':'')+esc(label)+'</button>';

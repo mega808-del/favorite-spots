@@ -151,10 +151,10 @@ function editor(p=blank(),part='all'){
   let fields=main?'<div class="form-grid">'+textField('name','상호명 *',p.name,{full:true,required:true,max:100})+'<label class="field">장소 유형<select name="kind">'+Object.entries(TYPES).map(([v,n])=>'<option value="'+v+'"'+(p.kind===v?' selected':'')+'>'+n+'</option>').join('')+'</select></label>'+textField('checked','마지막 확인일',p.checked,{type:'date'})+textField('address','주소',p.address,{full:true})+'</div>':'';
   if(main||part==='wifi')fields+='<fieldset><legend>와이파이</legend>'+wifiFields(p)+'</fieldset>';
   if(main||part==='toilet'||Object.hasOwn(TOILETS,part))fields+='<fieldset><legend>화장실</legend>'+toiletFields(p,Object.hasOwn(TOILETS,part)?[part]:undefined)+'</fieldset>';
-  modal(main?(p.id?'장소 정보 수정':'장소 추가'):INFO[part]+' 수정','<form id="editor">'+fields+'<label class="subtle"><input type="checkbox" name="today"'+(!p.id||!main?' checked':'')+'> 마지막 확인일을 오늘로 갱신</label><p class="error" id="form-error" role="alert" hidden></p><div class="actions"><button type="submit" class="primary">저장</button>'+btn('취소','back',{cls:'secondary'})+(p.id&&main?btn('장소 삭제','remove',{cls:'danger'}):'')+'</div></form>',{view:'editor',id:p.id,part});fixMode();
+  modal(main?(p.id?'장소 정보 수정':'장소 추가'):INFO[part]+' 수정','<form id="editor">'+fields+'<label class="subtle"><input type="checkbox" name="today"'+(!p.id||!main?' checked':'')+'> 마지막 확인일을 오늘로 갱신</label><p class="error" id="form-error" role="alert" hidden></p><div class="actions"><button type="submit" class="primary">저장</button>'+(window.FavoriteAndroid&&(main||part==='wifi')?'<button type="submit" class="secondary" data-connect="yes">저장하고 연결</button>':'')+btn('취소','back',{cls:'secondary'})+(p.id&&main?btn('장소 삭제','remove',{cls:'danger'}):'')+'</div></form>',{view:'editor',id:p.id,part});fixMode();
 }
 function fixMode(){const f=$('#editor');if(!f?.elements.mode)return;f.elements.wifiPass.disabled=f.elements.mode.value==='nopass'}
-function saveForm(f){
+function saveForm(f,connect=false){
   const p=structuredClone(byId(state.id)||blank()), part=state.part, main=part==='all', was=!!p.id, values=new FormData(f);
   const v=k=>String(values.get(k)??''); const trimmed=k=>v(k).trim();
   const err=msg=>{const x=$('#form-error');x.hidden=false;x.textContent=msg};
@@ -169,6 +169,7 @@ function saveForm(f){
   if(values.has('today'))p.checked=dateKey();
   if(!p.id)p.id=self.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
   if(!persist(was?places.map(x=>x.id===p.id?p:x):[...places,p]))return;
+  if(connect&&window.FavoriteAndroid){dialog.close();window.FavoriteAndroid.connect(p.wifi);return;}
   if(!main&&has(p,part))quick(p,part);else dialog.close();announce(was?'수정 내용을 저장했어요.':'장소를 저장했어요.');
 }
 const mini=(p,n)=>'<p class="subtle">'+esc(p.name)+' · 마지막 확인 '+esc(p.checked||'기록 없음')+(isStale(p.checked)&&p.checked?' · 오래된 정보':'')+(n?' · '+esc(n):'')+'</p>';
@@ -293,7 +294,7 @@ search.addEventListener('input',()=>{filterLetter='';render()});
 search.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){const b=$('#results [data-action="quick"]'); if(b&&$('#count').textContent==='1곳'&&(parseQuery(search.value).info||info!=='all')){e.preventDefault();b.click()}}});
 dialog.addEventListener('close',()=>{if(dialog.open)return;stopWifiScan();clearBackupUrl();++qrTask;state={};body.replaceChildren();if(dialog.contains(toast)){document.body.append(toast);toast.textContent=''}});
 dialog.addEventListener('click',e=>{if(e.target===dialog){const rect=dialog.getBoundingClientRect();if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom)dialog.close()}});
-document.addEventListener('submit',e=>{if(e.target.id==='editor'){e.preventDefault();saveForm(e.target)}if(e.target.id==='backup-form'){e.preventDefault();backupSubmit(e.target)}});
+document.addEventListener('submit',e=>{if(e.target.id==='editor'){e.preventDefault();saveForm(e.target,e.submitter?.dataset.connect==='yes')}if(e.target.id==='backup-form'){e.preventDefault();backupSubmit(e.target)}});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&scan.stream){stopWifiScan();wifiScanNotice('앱이 배경으로 이동해 카메라를 껐어요.')}});
 document.addEventListener('change',e=>{if(e.target.id==='wifi-photo-input')scanWifiPhoto(e.target);if(state.view==='share'&&body.contains(e.target))updateShare();if(state.view==='editor'&&e.target.name==='mode')fixMode()});
 document.addEventListener('click',async e=>{
@@ -331,5 +332,5 @@ document.addEventListener('click',async e=>{
   if(a==='qr-share'&&window.confirm('이 QR에는 와이파이 접속 정보가 들어 있어요. 매장이 공유를 허용한 QR인가요?'))shareQR();
 });
 icons();render();if(loadFailed)announce('저장된 정보를 읽지 못했어요. 기존 데이터는 덮어쓰지 않았어요.');
-if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol))navigator.serviceWorker.register('./sw.js').catch(()=>{});
+if(!window.FavoriteAndroid&&'serviceWorker' in navigator&&/^https?:$/.test(location.protocol))navigator.serviceWorker.register('./sw.js').catch(()=>{});
 }

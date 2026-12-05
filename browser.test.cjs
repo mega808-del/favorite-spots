@@ -110,6 +110,37 @@ const scanFlow=await run(async()=>{
  return 'photo, fake live camera, credential storage, QR decode and camera shutdown passed';
 });
 console.log(scanFlow);
+if(await run(()=>!!window.FavoriteAndroid))throw Error('Native bridge appeared in normal web app');
+await c('Runtime.evaluate',{expression:require('node:fs').readFileSync('android-app/native-wifi.js','utf8')});
+const nativeFlow=await run(async()=>{
+ const q=s=>document.querySelector(s), click=s=>q(s).click(), wait=ms=>new Promise(r=>setTimeout(r,ms));
+ const channel=new MessageChannel(), sent=[];
+ channel.port1.onmessage=e=>{const req=JSON.parse(e.data);sent.push(req);if(req.type==='connect')channel.port1.postMessage(JSON.stringify({type:'wifi',id:req.id,code:'cancelled'}));};
+ window.postMessage('favorite-spots-android:v1',location.origin,[channel.port2]);
+ await wait(50);
+ if(!FavoriteAndroid.ready)throw Error('Test bridge did not bind');
+ if(q('#dialog').open)click('dialog [data-action=close]');await wait(30);
+ click('header .add');const f=q('#editor');f.elements.name.value='네이티브 저장 검사';f.elements.ssid.value='Native Guest';f.elements.wifiPass.value='samplepass123';
+ const connectButton=q('#editor [data-connect=yes]');
+ if(!connectButton)throw Error('Native save button missing');
+ f.requestSubmit(connectButton);
+ for(let i=0;i<60&&q('#android-wifi-status')?.dataset.state!=='cancelled';i++)await wait(35);
+ const saved=JSON.parse(localStorage.getItem('favorite-spots.v1')).find(p=>p.name==='네이티브 저장 검사');
+ const first=sent.find(r=>r.type==='connect');
+ if(saved?.wifi.pass!=='samplepass123'||first?.wifi.ssid!=='Native Guest'||!q('#android-wifi-status').textContent.includes('수첩 저장 완료')||q('#android-wifi-status').dataset.state!=='cancelled')
+  throw Error('Cancellation did not preserve notebook record');
+ channel.port1.postMessage(JSON.stringify({type:'wifi',id:first.id,code:'failed'}));await wait(60);
+ if(!q('#android-wifi-status').textContent.includes('와이파이 연결 실패'))throw Error('Failure is not separated from save');
+ channel.port1.postMessage(JSON.stringify({type:'wifi',id:first.id,code:'saved'}));await wait(60);
+ if(!q('#android-wifi-status [data-native-verify]')||q('#android-wifi-status [data-native-verify]').hidden||!q('#android-wifi-status').textContent.includes('아직 확인'))throw Error('Settings saved must not present as connected');
+ click('#android-wifi-status [data-native-verify]');await wait(60);
+ if(!sent.some(r=>r.type==='verify'&&r.ssid==='Native Guest'))throw Error('Verification request missing');
+ channel.port1.postMessage(JSON.stringify({type:'wifi',id:first.id,code:'connected'}));await wait(60);
+ if(q('#android-wifi-status').dataset.state!=='connected')throw Error('Did not show verified connection');
+ return 'Native-only save and connect: saved, cancellation, failure, unverified and confirmed states passed';
+});
+console.log(nativeFlow);
+
 
 
 }

@@ -2,6 +2,7 @@
 (function(root){
  const BASE='https://mega808-del.github.io/favorite-spots/';
  const MODES=['WPA','SAE','WEP','nopass'], KEYS=['men','women','shared'], MAX=10000;
+ const KIND=/^(?:cafe|food|other|x[a-z0-9]{2,12})$/, FIELD=/^f[a-z0-9]{2,12}$/;
  const clean=(v,n)=>typeof v==='string'?v.slice(0,n):'';
  const record=o=>!!o&&typeof o==='object'&&!Array.isArray(o);
  const utf=new TextEncoder(), decoder=new TextDecoder('utf-8',{fatal:true});
@@ -11,10 +12,12 @@
    const day=clean(p.checked,10);
    const mode=MODES.includes(p.wifi?.mode)?p.wifi.mode:'WPA';
    const ssid=clean(p.wifi?.ssid,64);
-   return {id:'shared-place',name:clean(p.name,100).trim(),kind:['cafe','food','other'].includes(p.kind)?p.kind:'other',
+   const fields=[];
+   for(const f of Array.isArray(p.fields)?p.fields:[]){if(fields.length>=40)break;if(!record(f)||typeof f.id!=='string'||!FIELD.test(f.id)||fields.some(x=>x.id===f.id))continue;const label=clean(f.label,20).trim(),value=clean(f.value,120).trim();if(label&&value)fields.push({id:f.id,label,value});}
+   return {id:'shared-place',name:clean(p.name,100).trim(),kind:KIND.test(String(p.kind))?p.kind:'other',
      address:clean(p.address,180),checked:/^\d{4}-\d{2}-\d{2}$/.test(day)&&Number.isFinite(Date.parse(day))&&new Date(day).toISOString().slice(0,10)===day?day:'',favorite:false,
      wifi:{ssid,mode,pass:withPasswords&&ssid&&mode!=='nopass'?clean(p.wifi?.pass,128):'',hidden:!!p.wifi?.hidden},
-     toilets:Object.fromEntries(KEYS.map(k=>[k,{loc:clean(p.toilets?.[k]?.loc,160),pass:withPasswords?clean(p.toilets?.[k]?.pass,64):''}]))};
+     toilets:Object.fromEntries(KEYS.map(k=>[k,{loc:clean(p.toilets?.[k]?.loc,160),pass:withPasswords?clean(p.toilets?.[k]?.pass,64):''}])),fields};
  }
  function encode(text){
    const bytes=utf.encode(text); let str=''; for(const byte of bytes)str+=String.fromCharCode(byte);

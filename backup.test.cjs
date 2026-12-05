@@ -18,3 +18,24 @@ test('merge preserves existing record instead of overwriting and retains leading
  const source=[{...p,name:'이전 상호'},{...p,id:'fixture-2'}];
  const result=b.merge([p],source);a.deepEqual(result,[p,source[1]]);a.equal(result[1].toilets.women.pass,'0022');
 });
+test('내 카테고리와 내 정보 항목도 함께 백업하고 복원한다',async()=>{
+ const withExtras={...p,kind:'xabc123',fields:[{id:'fabc123',label:'주차',value:'건물 뒤 3대'},{id:'fabc124',label:'추천 메뉴',value:'김치찌개'}]};
+ const settings={categories:[{id:'xabc123',label:'병원'}],fields:[{id:'fabc123',label:'주차'},{label:'콘센트'}]};
+ const encrypted=await b.encryptApp({places:[withExtras],settings},secret,webcrypto);
+ const back=await b.decryptApp(encrypted,secret,webcrypto);
+ a.equal(back.places[0].kind,'xabc123');
+ a.deepEqual(back.places[0].fields,withExtras.fields);
+ a.equal(back.settings.categories[0].label,'병원');
+ a.deepEqual(back.settings.fields.map(f=>f.label),['주차','콘센트']);
+ a.deepEqual(await b.decrypt(encrypted,secret,webcrypto),[withExtras]);
+ const plain=await b.decrypt(await b.encrypt([withExtras],secret,webcrypto),secret,webcrypto);
+ a.equal(plain[0].fields.length,2);
+});
+test('알 수 없는 카테고리나 깨진 항목은 복원을 막고, 예전 백업은 그대로 열린다',async()=>{
+ a.throws(()=>b.validate([{...p,kind:'몰래바꾼값'}]),/장소 정보/);
+ const unsafe={...p,fields:[{id:'fabc123',label:'주차',value:'3대'},{id:'BAD ID',label:'해킹',value:'x'}]};
+ a.deepEqual(b.validate([unsafe])[0].fields,[{id:'fabc123',label:'주차',value:'3대'}]);
+ a.deepEqual(b.validate([p])[0].fields,[]);
+ const old=await b.encrypt([p],secret,webcrypto);
+ a.equal((await b.decryptApp(old,secret,webcrypto)).settings,null);
+});

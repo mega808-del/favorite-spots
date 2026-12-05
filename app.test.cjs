@@ -29,3 +29,37 @@ test('address suggestion: names, tags, duplicates and count',()=>{
  a.ok(out.every(row=>row.address&&row.name));
  a.deepEqual(normalizeSuggestions(null),[]);
 });
+test('주소 검색: 새 행정구역 이름을 지도가 아는 이름으로 바꾸고 짧게 줄여 다시 찾는다',()=>{
+ const {tidyAddress,standardAddress,addressQueries,isFieldKey}=require('./app.js');
+ a.equal(tidyAddress('  전남광주통합특별시  남구, 봉선로52번길  49 '),'전남광주통합특별시 남구 봉선로52번길 49');
+ a.equal(standardAddress('전남광주통합특별시 남구 봉선로52번길 49'),'광주광역시 남구 봉선로52번길 49');
+ a.equal(standardAddress('서울특별시 중구 세종대로 지하2'),'서울특별시 중구 세종대로 지하2');
+ a.equal(standardAddress('전남광주통합특별시'),'광주광역시');
+ a.equal(standardAddress('   '),'');
+ a.deepEqual(addressQueries('전남광주통합특별시 남구 봉선로52번길 49'),['광주광역시 남구 봉선로52번길 49','광주광역시 남구 봉선로52번길','남구 봉선로52번길 49','남구 봉선로52번길']);
+ a.deepEqual(addressQueries('봉선로52번길 49'),['봉선로52번길 49','봉선로52번길']);
+ a.deepEqual(addressQueries('광주 남구 봉선로 49'),['광주 남구 봉선로 49','광주 남구 봉선로','남구 봉선로 49','남구 봉선로']);
+ a.deepEqual(addressQueries(''),[]);
+ a.ok(isFieldKey('fabc123'));a.equal(isFieldKey('cafe'),false);a.equal(isFieldKey('주소'),false);
+});
+test('내 카테고리·내 정보 항목 설정을 안전하게 읽고 합친다',()=>{
+ const {normalizeSettings,mergeSettings,catLabel,cleanFields}=require('./app.js');
+ const raw={categories:[{id:'xabc123',label:'병원'},{id:'cafe',label:'카페'},{label:'  '},{label:'미용실'},{label:'병원'}],fields:[{id:'fabc123',label:'주차'},{label:'주소'},{label:'콘센트'}]};
+ const s=normalizeSettings(raw);
+ a.deepEqual(s.categories.map(c=>c.label),['병원','미용실']);
+ a.equal(s.categories[0].id,'xabc123');
+ a.ok(/^x[a-z0-9]{2,12}$/.test(s.categories[1].id));
+ a.deepEqual(s.fields.map(f=>f.label),['주차','콘센트']);
+ a.ok(/^f[a-z0-9]{2,12}$/.test(s.fields[1].id));
+ a.deepEqual(normalizeSettings(null),{categories:[],fields:[]});
+ const merged=mergeSettings(s,{categories:[{id:'xzzz111',label:'병원'},{id:'xyyy222',label:'세탁소'}],fields:[{id:'fzzz111',label:'주차'}]});
+ a.deepEqual(merged.categories.map(c=>c.label),['병원','미용실','세탁소']);
+ a.deepEqual(merged.fields.map(f=>f.label),['주차','콘센트']);
+ a.equal(catLabel('cafe'),'카페');a.equal(catLabel('xabc123',s.categories),'병원');a.equal(catLabel('없는id',s.categories),'기타');
+ a.deepEqual(cleanFields([{id:'fabc123',label:'주차',value:'지하 1층'},{id:'fabc123',label:'중복',value:'x'},{id:'nope',label:'아이디',value:'x'},{id:'fabc124',label:'빈 값',value:'  '},{id:'fabc125',label:'',value:'내용'}]),[{id:'fabc123',label:'주차',value:'지하 1층'}]);
+});
+test('내 항목이 있는 장소는 정보 칸으로 걸러지고 검색에도 잡힌다',()=>{
+ const {blank,has}=require('./app.js');
+ const p={...blank(),name:'본죽',fields:[{id:'fabc123',label:'주차',value:'건물 뒤 3대'}]};
+ a.ok(has(p,'fabc123'));a.equal(has(p,'fabc999'),false);a.equal(has(blank(),'fabc123'),false);
+});

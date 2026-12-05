@@ -26,3 +26,37 @@ dialog{width:min(520px,calc(100% - 24px));max-height:calc(100dvh - 26px);padding
 @media(max-width:359px){.addr-find{padding:0 10px;font-size:13px}.postcode{padding:6px}}
 
 .list-tools{display:flex;justify-content:end;flex-wrap:wrap;gap:5px} .list-tools button{white-space:nowrap}.place-list-preview{max-height:240px;overflow:auto}.modal summary{cursor:pointer;font-weight:700;font-size:15px}@media(max-width:440px){.list-title{flex-wrap:wrap;align-items:flex-start;gap:9px}.list-title>div:first-child{flex:1 1 100%}.list-tools{flex:1 1 100%;justify-content:flex-start}.list-tools button{font-size:13px;min-height:38px;padding:6px 9px}.list-title h2{font-size:22px}}
+
+/* 설정: 내 카테고리 · 내 정보 항목 */
+.settings-block{margin:13px 0 0;padding:12px 13px 14px;border:1px solid var(--line);border-radius:14px;background:#fbfcf7}
+.settings-block h3{margin:0 0 4px;font-size:16.5px;font-weight:850;letter-spacing:-.02em;color:var(--ink)}
+.settings-block .subtle{margin:0 0 9px;font-size:13.5px}
+.setting-list{list-style:none;margin:0 0 10px;padding:0;display:grid;gap:6px}
+.setting-list li{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:42px;padding:5px 10px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:15px;font-weight:700;color:var(--ink)}
+.setting-list em{font-style:normal;font-size:12.5px;font-weight:750;color:#3f5b4c;background:#eaf0e5;border-radius:6px;padding:2px 7px;white-space:nowrap}
+.setting-del{min-height:36px;padding:4px 12px;font-size:13.5px}
+.setting-add{display:flex;gap:7px;align-items:flex-end;flex-wrap:wrap}
+.setting-add .field{flex:1 1 140px}
+.setting-add button{min-height:43px;padding-inline:14px;white-space:nowrap}
+.custom-fields legend{font-size:15px}
+.custom-fields .custom-row{display:flex;gap:7px;align-items:flex-end;flex-wrap:wrap;margin:0 0 8px}
+.custom-row .field{flex:1 1 140px;min-width:0}
+.custom-row .custom-name{flex:0 1 108px}
+.custom-row .custom-value{flex:1 1 150px}
+.custom-value-label{font-size:13.5px;font-weight:800;color:#174d3d}
+.custom-row[data-oneoff]{display:block}
+.custom-head{display:flex;gap:7px;align-items:flex-end;margin-bottom:8px}
+.custom-head .custom-name{flex:1 1 auto}
+.custom-del{flex:0 0 auto;min-height:43px;padding:0 16px;font-size:19px;line-height:1}
+#custom-rows:empty{display:none}
+.extras{display:grid;gap:6px;padding:9px 10px;border:1px solid #d5e2cd;border-radius:12px;background:#f7faf3}
+.extra{display:flex;align-items:center;gap:8px;min-width:0}
+.extra-key{flex:0 1 auto;font-size:13.5px;font-weight:800;color:#174d3d;white-space:nowrap}
+.extra-value{flex:1 1 0;min-width:0;font-size:15px;font-weight:600;color:var(--ink);overflow-wrap:anywhere}
+.extra-copy{flex:0 0 auto;min-height:36px;padding:3px 11px;font-size:13px}
+.suggest-note{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
+.addr-note-find{margin-left:4px;min-height:34px;padding:2px 11px;font-size:13px}
+@media(max-width:630px){.settings-block{padding:11px 11px 13px}.custom-row .custom-name{flex-basis:96px}}
+
+.top-actions button{white-space:nowrap;flex:0 0 auto}
+@media(max-width:430px){.brand{min-width:0}.brand small{font-size:10px;letter-spacing:.04em}.top-actions .secondary,.top-actions .add{font-size:13.5px;padding-inline:9px;gap:5px}.top-actions i[data-icon] svg{width:17px;height:17px}}

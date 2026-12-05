@@ -1,5 +1,5 @@
 'use strict';
-const CACHE='favorite-spots-static-v7';
+const CACHE='favorite-spots-static-v8';
 const FILES=['./index.html','./style.css','./app.js','./backup.js','./place-share.js','./wifi-qr.js','./vendor/jsQR.js','./icon.svg','./icon-192.png','./icon-512.png','./icon-maskable.png','./manifest.webmanifest','./vendor/qrcode.min.js'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES))));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('favorite-spots-static-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));

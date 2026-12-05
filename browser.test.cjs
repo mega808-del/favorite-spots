@@ -24,6 +24,8 @@ const q=s=>document.querySelector(s), click=s=>{const el=q(s);if(!el)throw Error
 const expect=(v,m)=>{if(!v)throw Error(m)};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const close=async()=>{click('dialog [data-action=close]');await sleep(45)};
+const realFetch=window.fetch.bind(window);
+window.fetch=(url,opts)=>String(url).includes('nominatim')?Promise.resolve(new Response('[]',{status:200,headers:{'content-type':'application/json'}})):realFetch(url,opts);
 function add(n,addr,ssid,pass){
 click('header .add');input('[name=name]',n);input('[name=address]',addr);input('[name=ssid]',ssid);input('[name=wifiPass]',pass);input('[name=menLoc]','2층 오른쪽');input('[name=menPass]','0123');input('[name=womenLoc]','3층 왼쪽');input('[name=womenPass]','0042');input('[name=sharedLoc]','1층');input('[name=sharedPass]','0011');
 q('#editor [name=today]').checked=false;input('[name=checked]','2025-12-03');q('#editor').requestSubmit();
@@ -190,6 +192,59 @@ const sharedFlow=await run(async()=>{
  return 'single link, whole file, duplicate handling and no automatic save passed';
 });
 console.log(sharedFlow);
+const addressFlow=await run(async()=>{
+ const q=s=>document.querySelector(s), click=s=>{const el=q(s);if(!el)throw Error('Missing '+s);el.click()}, wait=ms=>new Promise(r=>setTimeout(r,ms));
+ const type=(el,v)=>{el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}))};
+ const realFetch=window.fetch;
+ const fixture=[{name:'서울역',type:'station',category:'railway',address:{city:'서울특별시',borough:'중구',road:'세종대로',house_number:'지하2'},display_name:'서울역, 세종대로, 봉래동2가, 중구, 서울특별시, 04509, 대한민국'}];
+ const requests=[];
+ window.fetch=(url,opts)=>String(url).includes('nominatim')?(requests.push(String(url)),Promise.resolve(new Response(JSON.stringify(fixture),{status:200,headers:{'content-type':'application/json'}}))):realFetch(url,opts);
+ if(q('#dialog').open)click('dialog [data-action=close]');await wait(60);
+ click('header .add');
+ const form=q('#editor'),address=form.elements.address,name=form.elements.name;
+ if(!q('[data-action=addr-find]'))throw Error('주소 찾기 button missing');
+ type(address,'서울역');
+ for(let i=0;i<100&&!q('#address-suggest [data-index="0"]');i++)await wait(40);
+ const first=q('#address-suggest [data-index="0"]');
+ if(!first)throw Error('autocomplete suggestions missing');
+ if(!requests.length||!/countrycodes=kr/.test(requests[0])||!/accept-language=ko/.test(requests[0])||!/limit=/.test(requests[0]))throw Error('geocoder request is not Korean and KR limited');
+ if(!first.textContent.includes('서울특별시 중구 세종대로 지하2'))throw Error('suggestion address line missing');
+ if(!first.textContent.includes('역'))throw Error('suggestion type label missing');
+ first.click();
+ if(address.value!=='서울특별시 중구 세종대로 지하2'||name.value!=='서울역')throw Error('selecting a suggestion did not fill address and name');
+ if(!q('#address-suggest').hidden)throw Error('suggestion list stayed open after selection');
+ type(address,'부산 어딘가');
+ for(let i=0;i<100&&!q('#address-suggest [data-manual]');i++)await wait(40);
+ const manual=q('#address-suggest [data-manual]');
+ if(!manual)throw Error('직접 입력 option missing');
+ manual.click();
+ if(address.value!=='부산 어딘가'||!q('#address-suggest').hidden)throw Error('직접 입력 option changed the address or kept the list');
+ type(address,'강남');
+ for(let i=0;i<100&&!q('#address-suggest [data-index="0"]');i++)await wait(40);
+ if(!q('#address-suggest [data-index="0"]'))throw Error('suggestions did not reopen');
+ address.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+ await wait(80);
+ if(!q('#address-suggest').hidden||!q('#dialog').open)throw Error('Escape did not close only the suggestion list');
+ window.fetch=(url,opts)=>String(url).includes('nominatim')?Promise.reject(new TypeError('offline')):realFetch(url,opts);
+ type(address,'광안리');
+ for(let i=0;i<100&&q('#addr-note').hidden;i++)await wait(40);
+ if(q('#addr-note').hidden||!q('#addr-note').textContent.includes('직접 입력'))throw Error('offline note missing');
+ type(address,'부산 수동로 9');type(name,'수동 입력 카페');
+ form.requestSubmit();await wait(120);
+ const saved=JSON.parse(localStorage.getItem('favorite-spots.v1')).find(p=>p.name==='수동 입력 카페');
+ if(!saved||saved.address!=='부산 수동로 9')throw Error('manual address did not save while suggestions were offline');
+ window.fetch=realFetch;
+ click('header .add');
+ click('[data-action=addr-find]');
+ for(let i=0;i<250&&!q('#postcode-layer iframe')&&!q('#postcode-layer').textContent.includes('직접 입력');i++)await wait(40);
+ const embedded=!!q('#postcode-layer iframe'),fallback=q('#postcode-layer').textContent||'';
+ if(!embedded&&!fallback.includes('직접 입력'))throw Error('주소 찾기 panel neither embedded nor explained');
+ click('dialog [data-action=addr-find-close]');
+ if(!q('#postcode-wrap').hidden)throw Error('주소 찾기 panel did not close');
+ click('dialog [data-action=close]');await wait(60);
+ return 'address suggestions (pick, 직접 입력, Escape, offline fallback, manual save) and 주소 찾기 panel passed';
+});
+console.log(addressFlow);
 
 
 

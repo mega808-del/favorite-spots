@@ -48,5 +48,34 @@ await retry(()=>run(()=>document.querySelector('#count')?.textContent==='2곳'))
 const desktop=await run(()=>{const saved=JSON.parse(localStorage.getItem('favorite-spots.v1'));return {fits:document.body.scrollWidth<=1280,places:saved.length,name:saved[0].name,wm:saved[0].toilets.women.pass,w:saved[0].wifi.pass,m:saved[0].toilets.men.pass}});
 a.deepEqual(desktop,{fits:true,places:2,name:'새 이름',wm:'0042',w:'new;value999',m:'0007'});
 console.log('desktop reload and persisted updates passed');
+await retry(()=>run(()=>!!navigator.serviceWorker.controller));
+const encrypted=await run(async()=>{
+ const q=s=>document.querySelector(s), click=s=>q(s).click(), wait=ms=>new Promise(r=>setTimeout(r,ms));
+ click('header [data-action=backup-menu]');click('dialog [data-action=backup-export]');
+ const f=q('#backup-form');f.elements.password.value='browser-backup-password';f.elements.repeat.value='browser-backup-password';f.requestSubmit();
+ for(let i=0;i<80&&!q('#backup-save');i++)await wait(50);
+ if(!q('#backup-save'))throw Error(q('#backup-message')?.textContent||'Backup unavailable');
+ const data=await (await fetch(q('#backup-save').href)).text();if(data.includes('new;value999'))throw Error('Secret leaked as text');
+ return data;
+});
+await run(()=>localStorage.removeItem('favorite-spots.v1'));
+await c('Page.reload',{ignoreCache:true});
+await retry(()=>run(()=>document.querySelector('#count')?.textContent==='0곳'));
+const restored=await c('Runtime.evaluate',{expression:'('+ (async(str)=>{
+ const q=s=>document.querySelector(s), click=s=>q(s).click(), wait=ms=>new Promise(r=>setTimeout(r,ms));
+ click('header [data-action=backup-menu]');click('dialog [data-action=backup-import]');
+ const f=q('#backup-form'), files=new DataTransfer();files.items.add(new File([str],'backup.fspbackup',{type:'application/octet-stream'}));
+ f.elements.file.files=files.files;f.elements.password.value='wrong-backup-password';f.requestSubmit();
+ for(let i=0;i<80&&!q('#backup-message')?.textContent.includes('손상');i++)await wait(50);
+ if(q('#count').textContent!=='0곳'||!q('#backup-message').textContent.includes('손상'))throw Error('Wrong password changed data');
+ f.elements.password.value='browser-backup-password';f.requestSubmit();
+ for(let i=0;i<80&&!q('[data-action=backup-merge]');i++)await wait(50);
+ click('dialog [data-action=backup-merge]');await wait(75);
+ const first=JSON.parse(localStorage.getItem('favorite-spots.v1'))[0];return [first.name,first.address,first.wifi.pass,first.toilets.men.pass,first.toilets.women.pass,first.toilets.shared.pass];
+ }).toString()+')('+JSON.stringify(encrypted)+')',awaitPromise:true,returnByValue:true,userGesture:true});
+if(restored.exceptionDetails)throw Error(restored.exceptionDetails.exception?.description||restored.exceptionDetails.text);
+a.deepEqual(restored.result.value,['새 이름','서울 테스트로 5','new;value999','0007','0042','0011']);
+console.log('encrypted backup exported and restored into a fresh browser storage; wrong password rejected');
+
 }
 main().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>{sock?.close();web.kill();chrome.kill()});

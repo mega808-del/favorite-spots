@@ -163,17 +163,76 @@ async function shareQR(){
   if(navigator.canShare?.({files:[file]}))try{await navigator.share({files:[file]});return}catch(e){if(e.name==='AbortError')return}
   $('#qr-download').click();announce('PNG를 저장했어요. 카카오톡이나 문자에 첨부하세요.');
 }
+function backupView(){
+  modal('백업 · 복원','<p class="subtle">기기를 바꾸기 전에 암호화 백업 파일을 만들어 Google Drive나 다른 안전한 곳에 보관하세요. 새 기기에서 이 파일과 백업 비밀번호가 필요해요.</p><div class="actions">'+btn('백업 파일 만들기','backup-export',{cls:'primary',disabled:!places.length||loadFailed})+btn('백업에서 복원','backup-import',{cls:'secondary'})+'</div><p class="subtle">이 기능은 파일을 직접 옮기는 방식이에요. 기록이 바뀌면 새 백업을 만들어야 하며, 백업 비밀번호를 잊으면 파일을 열 수 없어요.</p>',{view:'backup-menu'});
+}
+function backupForm(exporting){
+  const mode=exporting?'export':'import';
+  modal(exporting?'암호화 백업 만들기':'백업에서 복원',
+    '<form id="backup-form"><div class="form-grid">'+
+    (exporting?'<p class="subtle full">저장된 '+places.length+'곳의 주소, 와이파이, 화장실 정보, 즐겨찾기와 확인일을 백업해요. QR은 복원된 와이파이 정보로 다시 만들어집니다.</p>':'<label class="field full">암호화 백업 파일<input name="file" type="file" accept=".fspbackup,.json,application/json,application/octet-stream" required></label>')+
+    '<label class="field full">백업 비밀번호 (10자 이상)<input name="password" type="password" minlength="10" maxlength="256" autocomplete="'+(exporting?'new-password':'off')+'" required></label>'+
+    (exporting?'<label class="field full">백업 비밀번호 다시 입력<input name="repeat" type="password" minlength="10" maxlength="256" autocomplete="new-password" required></label>':'')+
+    '</div><p id="backup-message" class="error" role="status"></p><div class="actions"><button type="submit" class="primary">'+(exporting?'백업 준비':'파일 열기')+'</button>'+btn('뒤로','backup-menu',{cls:'secondary'})+'</div></form>',{view:'backup-'+mode});
+}
+let backupUrl='';
+function clearBackupUrl(){if(backupUrl){URL.revokeObjectURL(backupUrl);backupUrl=''}}
+async function backupSubmit(form){
+  const current=state, exporting=state.view==='backup-export', msg=$('#backup-message'), submit=$('button[type=submit]',form);
+  const pw=form.elements.password.value;
+  msg.textContent='';
+  if(exporting&&pw!==form.elements.repeat.value){msg.textContent='백업 비밀번호가 서로 달라요.';return}
+  submit.disabled=true;msg.textContent=exporting?'정보를 암호화하고 있어요.':'백업 파일을 확인하고 있어요.';
+  try{
+    if(exporting){
+      const encrypted=await FavoriteBackup.encrypt(places,pw);
+      if(state!==current||!dialog.open)return;
+      const name='favorite-spots-'+dateKey()+'.fspbackup';
+      const file=new File([encrypted],name,{type:'application/octet-stream'});
+      modal('백업 파일 준비 완료','<p class="subtle">파일을 내려받거나, 공유창에서 Google Drive 등 안전한 곳에 보관하세요. 백업 비밀번호는 파일과 따로 보관하세요.</p><div class="actions"><a class="button primary" id="backup-save">백업 파일 저장</a>'+btn('파일 공유','backup-share-file',{cls:'secondary'})+'</div>',{view:'backup-file',file});
+      clearBackupUrl();backupUrl=URL.createObjectURL(file);const save=$('#backup-save');save.href=backupUrl;save.download=name;
+    }else{
+      const file=form.elements.file.files[0];
+      if(!file||file.size>FavoriteBackup.MAX)throw Error('8MB 이하의 단골수첩 백업 파일을 선택하세요.');
+      const incoming=await FavoriteBackup.decrypt(await file.text(),pw);
+      if(state!==current||!dialog.open)return;
+      const matches=incoming.filter(item=>places.some(existing=>existing.id===item.id)).length;
+      modal('복원할 기록 확인','<p>백업에 <strong>'+incoming.length+'곳</strong>의 기록이 있어요.</p><p class="subtle">추가 복원은 현재 기록을 유지하며, 같은 기록 '+matches+'곳은 건너뜁니다. 전체 교체는 현재 기록을 지우고 백업 내용으로 바꿉니다.</p><div class="actions">'+btn('추가 복원','backup-merge',{cls:'primary'})+(places.length?btn('전체 교체','backup-replace',{cls:'danger'}):'')+btn('취소','backup-menu',{cls:'secondary'})+'</div>',{view:'backup-confirm',incoming});
+    }
+  }catch(e){if(state===current&&dialog.open)msg.textContent=e.message||'백업 처리를 완료하지 못했어요.'}
+  finally{if(state===current&&dialog.open)submit.disabled=false;}
+}
+async function shareBackupFile(){
+  const file=state.file;
+  if(!file)return;
+  if(navigator.canShare?.({files:[file]}))try{await navigator.share({files:[file]});return}catch(e){if(e.name==='AbortError')return}
+  $('#backup-save').click();announce('파일을 저장했어요. Google Drive 등 안전한 곳에 옮겨 두세요.');
+}
+function applyBackup(replace){
+  const incoming=state.incoming;if(!Array.isArray(incoming))return;
+  if(replace&&!window.confirm('현재 저장된 기록을 백업 내용으로 바꿀까요?'))return;
+  const result=replace?incoming:FavoriteBackup.merge(places,incoming);
+  if(!persist(result))return;
+  dialog.close();announce(result.length+'곳의 기록이 저장됐어요.');
+}
+
 function actionFrom(e){return e.target.closest('button[data-action]')}
 search.addEventListener('input',()=>{filterLetter='';render()});
 search.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){const b=$('#results [data-action="quick"]'); if(b&&$('#count').textContent==='1곳'&&(parseQuery(search.value).info||info!=='all')){e.preventDefault();b.click()}}});
-dialog.addEventListener('close',()=>{if(dialog.open)return;++qrTask;state={};body.replaceChildren();if(dialog.contains(toast)){document.body.append(toast);toast.textContent=''}});
+dialog.addEventListener('close',()=>{if(dialog.open)return;clearBackupUrl();++qrTask;state={};body.replaceChildren();if(dialog.contains(toast)){document.body.append(toast);toast.textContent=''}});
 dialog.addEventListener('click',e=>{if(e.target===dialog){const rect=dialog.getBoundingClientRect();if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom)dialog.close()}});
-document.addEventListener('submit',e=>{if(e.target.id==='editor'){e.preventDefault();saveForm(e.target)}});
+document.addEventListener('submit',e=>{if(e.target.id==='editor'){e.preventDefault();saveForm(e.target)}if(e.target.id==='backup-form'){e.preventDefault();backupSubmit(e.target)}});
 document.addEventListener('change',e=>{if(state.view==='share'&&body.contains(e.target))updateShare();if(state.view==='editor'&&e.target.name==='mode')fixMode()});
 document.addEventListener('click',async e=>{
   const b=actionFrom(e);if(!b)return;
   const {action:a,val:v,id}=b.dataset, p=byId(id||state.id);
   if(a==='add')editor();
+  if(a==='backup-menu')backupView();
+  if(a==='backup-export')backupForm(true);
+  if(a==='backup-import')backupForm(false);
+  if(a==='backup-share-file')shareBackupFile();
+  if(a==='backup-merge')applyBackup(false);
+  if(a==='backup-replace')applyBackup(true);
   if(a==='category'){category=v;filterLetter='';render();$('#categoryFilters [data-val="'+v+'"]')?.focus()}
   if(a==='info-filter'){const parsed=parseQuery(search.value);if(parsed.info)search.value=parsed.q;info=v;filterLetter='';render();$('#infoFilters [data-val="'+v+'"]')?.focus()}
   if(a==='favorites'){favorites=!favorites;filterLetter='';render()}

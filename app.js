@@ -200,21 +200,21 @@ function shareOptions(p,k){
   const keys=k==='all'?['address','wifi',...Object.keys(TOILETS)]:k==='toilet'?Object.keys(TOILETS):[k], rows=[];
   for(const key of keys){
     if(!has(p,key))continue;
-    const check=(v,label,on=false,secret=false)=>'<label><input type="checkbox" value="'+v+'"'+(on?' checked':'')+(secret?' data-private disabled':'')+'>'+label+'</label>';
+    const check=(v,label,on=false,secret=false)=>'<label><input type="checkbox" value="'+v+'"'+(on?' checked':'')+(secret?' data-private':'')+'>'+label+'</label>';
     if(key==='address')rows.push(check('address','주소와 지도 링크',true));
-    if(key==='wifi'){rows.push(check('wifi','와이파이 이름',true));if(p.wifi.pass)rows.push(check('wifi-secret','와이파이 비밀번호',false,true));}
-    if(Object.hasOwn(TOILETS,key)){if(p.toilets[key].loc)rows.push(check(key,INFO[key]+' 위치',true));if(p.toilets[key].pass)rows.push(check(key+'-secret',INFO[key]+' 비밀번호',false,true));}
+    if(key==='wifi'){rows.push(check('wifi','와이파이 이름',true));if(p.wifi.pass)rows.push(check('wifi-secret','와이파이 비밀번호',true,true));}
+    if(Object.hasOwn(TOILETS,key)){if(p.toilets[key].loc)rows.push(check(key,INFO[key]+' 위치',true));if(p.toilets[key].pass)rows.push(check(key+'-secret',INFO[key]+' 비밀번호',true,true));}
   }
   return rows;
 }
 function shareView(p,k='all'){
   const rows=shareOptions(p,k);
-  modal('공유할 정보 선택',mini(p)+'<div class="checks"><label><input type="checkbox" id="share-date" checked>마지막 확인일</label>'+(rows.some(r=>r.includes('data-private'))?'<label><input type="checkbox" id="allow-secret">매장이 공유를 허용한 비밀번호만 포함할게요</label>':'')+'<div class="checks" id="share-fields">'+rows.join('')+'</div></div><pre class="preview" id="share-preview"></pre><div class="actions">'+btn('카카오톡 공유','kakao',{cls:'primary'})+btn('문자 보내기','sms',{cls:'secondary'})+btn('내용 복사','share-copy',{cls:'secondary'})+(k==='all'?btn('매장 링크 만들기','place-share',{cls:'secondary'}):'')+'</div><p class="subtle">카카오톡은 휴대폰 공유창에서 직접 선택하세요. 이미 보낸 메시지에는 나중에 바꾼 내용이 반영되지 않아요.</p>',{id:p.id,part:k,view:'share'});updateShare();
+  modal('공유할 정보 선택',mini(p)+'<div class="checks"><label><input type="checkbox" id="share-date" checked>마지막 확인일</label>'+(rows.some(r=>r.includes('data-private'))?'<label><input type="checkbox" id="allow-secret" checked>저장한 손님용 비밀번호 포함</label>':'')+'<div class="checks" id="share-fields">'+rows.join('')+'</div></div><pre class="preview" id="share-preview"></pre><div class="actions">'+btn('카카오톡 공유','kakao',{cls:'primary'})+btn('문자 보내기','sms',{cls:'secondary'})+btn('내용 복사','share-copy',{cls:'secondary'})+(k==='all'?btn('매장 링크 만들기','place-share',{cls:'secondary'}):'')+'</div><p class="subtle">공유창에서 받는 사람을 확인하세요. 카카오톡·문자에 내용을 직접 보내면 비밀번호도 읽을 수 있는 글자로 표시됩니다. 암호로 보호하려면 매장 링크를 만드세요.</p>',{id:p.id,part:k,view:'share'});updateShare();
 }
 function updateShare(){
   const p=byId(state.id), permit=$('#allow-secret')?.checked;
-  $$('[data-private]',body).forEach(el=>{el.disabled=!permit;if(!permit)el.checked=false});
-  const sel=new Set($$('#share-fields input:checked',body).map(x=>x.value)), lines=['[단골수첩] '+p.name];
+  $$('[data-private]',body).forEach(el=>{el.disabled=!permit});
+  const sel=new Set($$('#share-fields input:checked:not(:disabled)',body).map(x=>x.value)), lines=['[단골수첩] '+p.name];
   if(sel.has('address'))lines.push('주소: '+p.address,mapUrl(p));
   if(sel.has('wifi'))lines.push('와이파이: '+p.wifi.ssid);
   if(sel.has('wifi-secret')){if(!sel.has('wifi'))lines.push('와이파이: '+p.wifi.ssid);lines.push('와이파이 비밀번호: '+p.wifi.pass)}
@@ -289,16 +289,20 @@ function applyBackup(replace){
   dialog.close();announce(result.length+'곳의 기록이 저장됐어요.');
 }
 
+function placePasswordFields(pws,label){
+ if(!pws.length)return '';
+ return '<fieldset><legend>손님용 비밀번호</legend><div class="checks"><label><input type="checkbox" id="place-secret-allow" checked>저장한 손님용 비밀번호 포함</label><details><summary>포함할 비밀번호 종류</summary>'+pws.map(([k,n])=>'<label><input type="checkbox" name="secret" value="'+k+'" checked>'+esc(n)+' 비밀번호</label>').join('')+'</details></div><label class="field">'+label+' (10자 이상)<input name="sharePassword" type="password" minlength="10" maxlength="256" autocomplete="new-password" required></label><p class="subtle">매장이 공유를 허용한 손님용 비밀번호만 보내세요. 공유 암호는 링크·파일을 열 때만 사용합니다. 매장 비밀번호와 다른 암호를 정해 받는 사람에게 따로 알려주세요.</p></fieldset>';
+}
 function placeShareView(p){
-  const pws=[['wifi','와이파이',p.wifi.pass],...Object.keys(TOILETS).map(k=>[k,TOILETS[k]+' 화장실',p.toilets[k].pass])].filter(([, ,v])=>v);
-  const extras=pws.length?'<details><summary>손님용 비밀번호도 보내기</summary><fieldset><legend>암호로 보호하는 링크</legend><p class="subtle">매장이 다른 손님에게 전달해도 된다고 허용한 비밀번호만 선택하세요. 이 링크의 암호는 받는 사람에게 따로 알려주세요.</p><div class="checks"><label><input type="checkbox" id="place-secret-allow">선택할 비밀번호는 매장에서 공유를 허용했어요</label>'+pws.map(([k,n])=>'<label><input type="checkbox" name="secret" value="'+k+'" disabled>'+esc(n)+' 비밀번호</label>').join('')+'</div><label class="field">링크 암호 (10자 이상)<input name="sharePassword" type="password" minlength="10" maxlength="256" autocomplete="new-password" disabled></label></fieldset></details>':'';
-  modal('매장 링크 만들기',mini(p)+'<p>이 매장 한 곳의 상호, 주소, 와이파이 이름, 화장실 위치와 확인일을 보냅니다. 비밀번호는 기본으로 제외합니다.</p><form id="place-share-form">'+extras+'<p class="error" id="place-error" role="status"></p><div class="actions"><button type="submit" class="primary">보낼 링크 준비</button>'+btn('취소','close',{cls:'secondary'})+'</div></form>',{view:'place-share',id:p.id});
+ const pws=[['wifi','와이파이',p.wifi.pass],...Object.keys(TOILETS).map(k=>[k,TOILETS[k]+' 화장실',p.toilets[k].pass])].filter(([, ,v])=>v);
+ const extras=placePasswordFields(pws,'링크 암호');
+ modal('매장 링크 만들기',mini(p)+'<p>이 매장 한 곳의 정보만 보냅니다. 저장한 손님용 비밀번호는 기본으로 포함됩니다.</p><form id="place-share-form">'+extras+'<p class="error" id="place-error" role="status"></p><div class="actions"><button type="submit" class="primary">보낼 링크 준비</button>'+btn('취소','close',{cls:'secondary'})+'</div></form>',{view:'place-share',id:p.id});
 }
 function placeShareUpdate(form){
  const allow=$('#place-secret-allow',form)?.checked;
- $$('input[name=secret]',form).forEach(field=>{field.disabled=!allow;if(!allow)field.checked=false});
+ $$('input[name=secret]',form).forEach(field=>{field.disabled=!allow});
  const pass=form.elements.sharePassword;
- if(pass){pass.disabled=!$('input[name=secret]:checked',form);pass.required=!pass.disabled;}
+ if(pass){pass.disabled=!allow||!$('input[name=secret]:checked',form);pass.required=!pass.disabled;}
 }
 async function finishPlaceShare(form){
  const p=byId(state.id),old=state,status=$('#place-error',form),submit=$('button[type=submit]',form);
@@ -370,8 +374,8 @@ function placeHub(){
 function placesAll(){
  if(!places.length||loadFailed)return;
  const pws=[['wifi','와이파이'],...Object.keys(TOILETS).map(k=>[k,TOILETS[k]+' 화장실'])].filter(([k])=>places.some(p=>k==='wifi'?p.wifi.pass:p.toilets[k].pass));
- const extras=pws.length?'<details><summary>손님용 비밀번호도 보내기</summary><fieldset><legend>암호가 필요한 공유 파일</legend><p class="subtle">선택한 종류의 비밀번호가 여러 매장에서 넘어갑니다. 모두 매장에서 공유를 허용했는지 확인하세요. 허용 여부가 서로 다르면 한 곳씩 보내세요.</p><div class="checks"><label><input type="checkbox" id="place-secret-allow">선택할 비밀번호는 모든 해당 매장에서 공유를 허용했어요</label>'+pws.map(([k,n])=>'<label><input type="checkbox" name="secret" value="'+k+'" disabled>'+esc(n)+' 비밀번호</label>').join('')+'</div><label class="field">공유 파일 암호 (10자 이상)<input name="sharePassword" type="password" minlength="10" maxlength="256" autocomplete="new-password" disabled></label></fieldset></details>':'';
- modal('전체 매장 보내기','<p>내 수첩 '+places.length+'곳을 공유 파일로 만듭니다. 비밀번호와 즐겨찾기 표시는 기본으로 빠집니다.</p><form id="places-all-form">'+extras+'<p id="place-error" class="error" role="status"></p><div class="actions"><button type="submit" class="primary">공유 파일 준비</button>'+btn('취소','close',{cls:'secondary'})+'</div></form>',{view:'places-all'});
+ const extras=placePasswordFields(pws,'공유 파일 암호');
+ modal('전체 매장 보내기','<p>내 수첩 '+places.length+'곳을 공유 파일로 만듭니다. 저장한 손님용 비밀번호는 기본으로 포함됩니다. 즐겨찾기 표시는 보내지 않습니다.</p><form id="places-all-form">'+extras+'<p id="place-error" class="error" role="status"></p><div class="actions"><button type="submit" class="primary">공유 파일 준비</button>'+btn('취소','close',{cls:'secondary'})+'</div></form>',{view:'places-all'});
 }
 async function finishPlacesAll(form){
  const old=state,status=$('#place-error',form),submit=$('button[type=submit]',form);

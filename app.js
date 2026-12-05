@@ -1,0 +1,200 @@
+'use strict';
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
+const KEY='favorite-spots.v1', DAYS=30;
+const INITIALS='ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ', SHORT='ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊㅋㅌㅍㅎ', FOLD={'ㄲ':'ㄱ','ㄸ':'ㄷ','ㅃ':'ㅂ','ㅆ':'ㅅ','ㅉ':'ㅈ'};
+const ORDER=[...SHORT,...'ABCDEFGHIJKLMNOPQRSTUVWXYZ','#'];
+const TYPES={cafe:'카페',food:'음식점',other:'기타'}, TOILETS={men:'남자',women:'여자',shared:'공용'};
+const INFO={all:'전체 정보',address:'주소',wifi:'와이파이',toilet:'화장실',men:'남자 화장실',women:'여자 화장실',shared:'공용 화장실'};
+const ICON={book:'<path d="M5 3h13a2 2 0 0 1 2 2v15H6a2 2 0 0 1 0-4h14M5 3v13M9 7h7m-7 4h5"/>',plus:'<path d="M12 5v14M5 12h14"/>',search:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>',pin:'<path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/>',star:'<path d="m12 3 2.8 5.6 6.2.9-4.5 4.4 1.1 6.2-5.6-2.9-5.6 2.9 1.1-6.2L3 9.5l6.2-.9Z"/>',x:'<path d="m6 6 12 12M18 6 6 18"/>',wifi:'<path d="M2 8a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0m-11 4a6 6 0 0 1 8 0m-4 4h.01"/>',door:'<path d="M3 21h18m-15 0V4h12v17m-4-8h.01"/>',share:'<path d="M12 16V3m-4 4 4-4 4 4M5 12v8h14v-8"/>'};
+const svg=k=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(ICON[k]||'')+'</svg>';
+const icons=(r=document)=>$$('[data-icon]',r).forEach(e=>e.innerHTML=svg(e.dataset.icon));
+const esc=(x='')=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+const ch=c=>{const n=c?.charCodeAt(0)-44032;return n>=0&&n<11172?INITIALS[Math.floor(n/588)]:c||''};
+const fold=c=>FOLD[c]||c;
+const group=name=>{const c=fold(ch(String(name).trim().normalize('NFC')[0])).toUpperCase();return ORDER.includes(c)?c:'#'};
+const compact=s=>String(s??'').normalize('NFC').toLowerCase().replace(/\s/g,'');
+const fullInitials=s=>[...compact(s)].map(ch).join('');
+const match=(s,q)=>compact(s).includes(q)||(/^[ㄱ-ㅎ]+$/.test(q)&&(fullInitials(s).includes(q)||[...fullInitials(s)].map(fold).join('').includes([...q].map(fold).join(''))));
+const dateKey=(d=new Date())=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+const isStale=(checked,today=dateKey())=>!checked||(Date.parse(today)-Date.parse(checked))>=DAYS*86400000;
+const wifiValue=w=>{const e=s=>String(s??'').replace(/[\\;,":]/g,m=>'\\'+m);return 'WIFI:T:'+w.mode+';S:'+e(w.ssid)+';'+(w.mode==='nopass'?'':'P:'+e(w.pass)+';')+(w.hidden?'H:true;':'')+';'};
+const has=(p,k)=>k==='all'||(k==='address'?!!p.address:k==='wifi'?!!p.wifi.ssid:k==='toilet'?Object.keys(TOILETS).some(t=>has(p,t)):!!(p.toilets[k]?.loc||p.toilets[k]?.pass));
+const mapUrl=p=>'https://map.kakao.com/?q='+encodeURIComponent(p.address);
+const aliases=[['남자화장실','men'],['여자화장실','women'],['공용화장실','shared'],['와이파이','wifi'],['화장실','toilet'],['wifi','wifi'],['qr','wifi'],['주소','address']];
+function parseQuery(raw){
+  const s=raw.trim().normalize('NFC').toLowerCase().replace(/(남자|여자|공용)\s+화장실/g,'$1화장실');
+  const flat=compact(s);
+  for(const [a,k] of aliases){
+    if(flat===a)return {q:'',info:k};
+    if(s.endsWith(' '+a))return {q:compact(s.slice(0,-a.length)),info:k};
+    if(s.startsWith(a+' '))return {q:compact(s.slice(a.length)),info:k};
+  }
+  const tail=s.match(/^(.*)\s+(남자|여자|공용)\s+화장실$/);
+  if(tail)return {q:compact(tail[1]),info:{남자:'men',여자:'women',공용:'shared'}[tail[2]]};
+  return {q:flat,info:''};
+}
+const wifiSegments=w=>[{data:new TextEncoder().encode(wifiValue(w)),mode:'byte'}];
+function blank(){return {id:'',name:'',kind:'cafe',address:'',checked:'',favorite:false,wifi:{ssid:'',pass:'',mode:'WPA',hidden:false},toilets:Object.fromEntries(Object.keys(TOILETS).map(k=>[k,{loc:'',pass:''}]))}}
+if(typeof module!=='undefined')module.exports={group,match,parseQuery,wifiValue,wifiSegments,blank,has,isStale,mapUrl};
+if(typeof document!=='undefined'){
+let places=[], loadFailed=false;
+try{const saved=localStorage.getItem(KEY);if(saved){places=JSON.parse(saved);if(!Array.isArray(places))throw Error('저장 형식');}}catch{places=[];loadFailed=true;}
+const dialog=$('#dialog'), body=$('#modal-body'), toast=$('#toast'), search=$('#search');
+let category='all', info='all', filterLetter='', favorites=false, state={}, toastTimer, qrTask=0;
+const btn=(label,action,opts={})=>'<button type="button" class="'+(opts.cls||'')+'" data-action="'+action+'"'+(opts.val?' data-val="'+esc(opts.val)+'"':'')+(opts.id?' data-id="'+esc(opts.id)+'"':'')+(opts.pressed!==undefined?' aria-pressed="'+opts.pressed+'"':'')+(opts.disabled?' disabled':'')+'>'+(opts.icon?'<i data-icon="'+opts.icon+'"></i> ':'')+esc(label)+'</button>';
+function announce(msg){clearTimeout(toastTimer);(dialog.open?$('.modal',dialog):document.body).append(toast);toast.textContent=msg;toastTimer=setTimeout(()=>{toast.textContent=''},3600)}
+function persist(next){try{if(loadFailed)throw Error();localStorage.setItem(KEY,JSON.stringify(next));places=next;render();return true}catch{announce('브라우저에 저장하지 못했어요. 저장 권한과 남은 공간을 확인하세요. 기존 정보는 덮어쓰지 않았어요.');return false}}
+function fresh(p){return p.checked?(isStale(p.checked)?'오래된 정보':'최근 확인'):'확인일 없음'}
+function byId(id){return places.find(p=>p.id===id)}
+const select=(label,a,v,b)=>btn(label,a,{val:v,pressed:b,cls:'filter'+(b?' selected':'')});
+function render(){
+  const parsed=parseQuery(search.value), selected=parsed.info||info;
+  $('#infoFilters').innerHTML=Object.entries(INFO).filter(([k])=>!Object.hasOwn(TOILETS,k)||k===selected).map(([k,n])=>select(n,'info-filter',k,k===selected)).join('');
+  $('#categoryFilters').innerHTML=Object.entries({all:'전체',...TYPES}).map(([k,n])=>select(n,'category',k,k===category)).join('');
+  $('#favorites').setAttribute('aria-pressed',favorites);
+  const result=places.filter(p=>(category==='all'||p.kind===category)&&(!favorites||p.favorite)&&has(p,selected)&&(!parsed.q||[p.name,p.address,p.wifi.ssid,...Object.values(p.toilets).map(t=>t.loc)].some(s=>match(s,parsed.q))))
+    .sort((a,b)=>ORDER.indexOf(group(a.name))-ORDER.indexOf(group(b.name))||a.name.localeCompare(b.name,'ko',{numeric:true,sensitivity:'base'}));
+  const active=new Set(result.map(p=>group(p.name)));
+  if(filterLetter&&!active.has(filterLetter))filterLetter='';
+  $('#index').innerHTML=[btn('전체','index',{val:'all',pressed:!filterLetter,cls:!filterLetter?'selected':''}),...ORDER.map(k=>btn(k,'index',{val:k,pressed:k===filterLetter,cls:k===filterLetter?'selected':'',disabled:!active.has(k)}))].join('');
+  const out=result.filter(p=>!filterLetter||group(p.name)===filterLetter);
+  $('#count').textContent=out.length+'곳';
+  const results=$('#results');
+  if(!out.length){results.innerHTML='<div class="empty"><strong>'+(places.length?'조건에 맞는 장소가 없어요.':'아직 저장한 장소가 없어요.')+'</strong><p>'+(places.length?'검색어를 바꾸거나 필터를 풀고 다시 찾아보세요.':'자주 가는 카페나 음식점부터 기록해 보세요.')+'</p>'+btn(places.length?'필터 초기화':'첫 장소 추가',places.length?'reset':'add',{cls:'primary',icon:places.length?null:'plus'})+'</div>';icons(results);return}
+  const groups=Map.groupBy?Map.groupBy(out,p=>group(p.name)):out.reduce((m,p)=>{const k=group(p.name);if(!m.has(k))m.set(k,[]);m.get(k).push(p);return m},new Map());
+  results.innerHTML=[...groups].map(([k,items])=>'<section aria-label="'+k+' 장소"><h3 class="group-title">'+k+'</h3><div class="cards">'+items.map(p=>card(p,selected)).join('')+'</div></section>').join('');
+  icons(results);
+}
+function card(p,selection){
+  const quick=[['address','주소','pin'],['wifi','와이파이 QR','wifi'],['toilet','화장실','door']];
+  const actions=selection==='all'?quick:[quick.find(x=>x[0]===selection)||[selection,INFO[selection],'door']];
+  return '<article class="card"><div class="card-top"><div><span class="tag">'+esc(TYPES[p.kind]||'기타')+'</span> <span class="tag '+(isStale(p.checked)?'stale':'')+'">'+fresh(p)+'</span><h3>'+esc(p.name)+'</h3><p>마지막 확인: '+esc(p.checked||'기록 없음')+'</p></div>'+btn(p.favorite?'★':'☆','favorite',{id:p.id,cls:'icon-button',pressed:p.favorite}).replace(' type="button"',' type="button" aria-label="즐겨찾기"')+'</div><div class="actions">'+actions.filter(([k])=>has(p,k)).map(([k,n,i])=>btn(n,'quick',{id:p.id,val:k,icon:i,cls:selection!=='all'?'selected':''})).join('')+btn('수정','edit',{id:p.id,cls:'secondary'})+btn('공유','share',{id:p.id,icon:'share',cls:'secondary'})+'</div></article>';
+}
+function modal(title,html,newState){++qrTask;toast.textContent='';state=newState;$('#modal-title').textContent=title;body.innerHTML=html;icons(dialog);dialog.scrollTop=0;if(!dialog.open)dialog.showModal()}
+function textField(name,label,value='',opts={}){return '<label class="field '+(opts.full?'full':'')+'">'+label+'<input name="'+name+'" type="'+(opts.type||'text')+'" value="'+esc(value)+'" maxlength="'+(opts.max||180)+'" '+(opts.required?'required ':'')+(opts.type==='password'?'autocomplete="new-password" spellcheck="false" ':'')+(opts.type==='date'?'max="'+dateKey()+'" ':'')+'></label>'}
+function wifiFields(p){return '<div class="form-grid">'+textField('ssid','네트워크 이름 (SSID)',p.wifi.ssid,{full:true,max:64})+'<label class="field">보안 방식<select name="mode">'+Object.entries({WPA:'WPA / WPA2 개인용',WEP:'WEP',nopass:'비밀번호 없음'}).map(([v,n])=>'<option value="'+v+'"'+(p.wifi.mode===v?' selected':'')+'>'+n+'</option>').join('')+'</select></label>'+textField('wifiPass','와이파이 비밀번호',p.wifi.pass,{type:'password',max:128})+'<label class="subtle full"><input type="checkbox" name="hidden"'+(p.wifi.hidden?' checked':'')+'> 숨겨진 네트워크</label></div>'}
+function toiletFields(p,keys=Object.keys(TOILETS)){return keys.map(t=>'<div class="toilet-form"><h3>'+TOILETS[t]+' 화장실</h3><div class="form-grid">'+textField(t+'Loc','위치 안내',p.toilets[t].loc,{max:160})+textField(t+'Pass','비밀번호',p.toilets[t].pass,{type:'password',max:64})+'</div></div>').join('')}
+function editor(p=blank(),part='all'){
+  const main=part==='all';
+  let fields=main?'<div class="form-grid">'+textField('name','상호명 *',p.name,{full:true,required:true,max:100})+'<label class="field">장소 유형<select name="kind">'+Object.entries(TYPES).map(([v,n])=>'<option value="'+v+'"'+(p.kind===v?' selected':'')+'>'+n+'</option>').join('')+'</select></label>'+textField('checked','마지막 확인일',p.checked,{type:'date'})+textField('address','주소',p.address,{full:true})+'</div>':'';
+  if(main||part==='wifi')fields+='<fieldset><legend>와이파이</legend>'+wifiFields(p)+'</fieldset>';
+  if(main||part==='toilet'||Object.hasOwn(TOILETS,part))fields+='<fieldset><legend>화장실</legend>'+toiletFields(p,Object.hasOwn(TOILETS,part)?[part]:undefined)+'</fieldset>';
+  modal(main?(p.id?'장소 정보 수정':'장소 추가'):INFO[part]+' 수정','<form id="editor">'+fields+'<label class="subtle"><input type="checkbox" name="today"'+(!p.id||!main?' checked':'')+'> 마지막 확인일을 오늘로 갱신</label><p class="error" id="form-error" role="alert" hidden></p><div class="actions"><button type="submit" class="primary">저장</button>'+btn('취소','back',{cls:'secondary'})+(p.id&&main?btn('장소 삭제','remove',{cls:'danger'}):'')+'</div></form>',{view:'editor',id:p.id,part});fixMode();
+}
+function fixMode(){const f=$('#editor');if(!f?.elements.mode)return;f.elements.wifiPass.disabled=f.elements.mode.value==='nopass'}
+function saveForm(f){
+  const p=structuredClone(byId(state.id)||blank()), part=state.part, main=part==='all', was=!!p.id, values=new FormData(f);
+  const v=k=>String(values.get(k)??''); const trimmed=k=>v(k).trim();
+  const err=msg=>{const x=$('#form-error');x.hidden=false;x.textContent=msg};
+  if(main){p.name=trimmed('name');if(!p.name){err('상호명을 입력하세요.');f.elements.name.focus();return}p.kind=v('kind');p.address=trimmed('address');p.checked=v('checked');}
+  if(main||part==='wifi'){
+    p.wifi={ssid:trimmed('ssid'),pass:v('mode')==='nopass'?'':v('wifiPass'),mode:v('mode'),hidden:values.has('hidden')};
+    if(p.wifi.pass&&!p.wifi.ssid){err('와이파이 비밀번호를 저장하려면 네트워크 이름도 입력하세요.');f.elements.ssid.focus();return}
+  }
+  if(main||part==='toilet'||Object.hasOwn(TOILETS,part)){
+    for(const t of Object.keys(TOILETS))if(main||part==='toilet'||t===part)p.toilets[t]={loc:trimmed(t+'Loc'),pass:v(t+'Pass')};
+  }
+  if(values.has('today'))p.checked=dateKey();
+  if(!p.id)p.id=self.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
+  if(!persist(was?places.map(x=>x.id===p.id?p:x):[...places,p]))return;
+  if(!main&&has(p,part))quick(p,part);else dialog.close();announce(was?'수정 내용을 저장했어요.':'장소를 저장했어요.');
+}
+const mini=(p,n)=>'<p class="subtle">'+esc(p.name)+' · 마지막 확인 '+esc(p.checked||'기록 없음')+(isStale(p.checked)&&p.checked?' · 오래된 정보':'')+(n?' · '+esc(n):'')+'</p>';
+function secretHtml(key){return '<div class="actions">'+btn('비밀번호 보기','reveal',{val:key,cls:'secondary'})+'<span data-secret="'+key+'" hidden></span></div>'}
+function quick(p,k){
+  let html=mini(p), title=INFO[k];
+  if(k==='address')html+='<div class="info-panel"><p>'+esc(p.address)+'</p><div class="actions">'+btn('주소 복사','copy',{val:'address',cls:'primary'})+'<a class="button secondary" href="'+esc(mapUrl(p))+'" target="_blank" rel="noopener noreferrer">카카오맵 열기 ↗</a></div></div>';
+  if(k==='wifi')html+='<div class="info-panel"><strong>네트워크 이름</strong><p>'+esc(p.wifi.ssid)+'</p><div class="actions">'+btn('이름 복사','copy',{val:'ssid',cls:'secondary'})+(p.wifi.pass?btn('비밀번호 복사','copy',{val:'wifi-pass',cls:'secondary'}):'')+'</div>'+(p.wifi.pass?secretHtml('wifi'):'')+'<section id="qr-area" aria-label="와이파이 연결 QR">'+(p.wifi.mode!=='nopass'&&!p.wifi.pass?'<p class="subtle">비밀번호를 입력하면 연결 QR을 만들 수 있어요.</p>':'<p class="subtle">연결 QR을 만드는 중이에요.</p>')+'</section></div>';
+  if(k==='toilet'||Object.hasOwn(TOILETS,k)){
+    for(const t of k==='toilet'?Object.keys(TOILETS):[k]){
+      const d=p.toilets[t];
+      html+='<div class="info-panel"><strong>'+TOILETS[t]+' 화장실</strong><p>'+esc(d.loc||'위치 안내 없음')+'</p>'+(d.pass?secretHtml(t):'<p class="subtle">저장한 비밀번호 없음</p>')+'</div>';
+    }
+  }
+  html+='<div class="actions">'+btn(k==='address'?'장소 정보 수정':k==='wifi'?'와이파이 수정':'화장실 정보 수정','edit',{id:p.id,val:k==='address'?'all':k,cls:'secondary'})+btn('오늘 확인','checked',{id:p.id,cls:'secondary'})+btn('이 정보 공유','share',{id:p.id,val:k,cls:'secondary',icon:'share'})+'</div>';
+  modal(title,html,{id:p.id,part:k,view:'quick'});
+  if(k==='wifi'&&(p.wifi.mode==='nopass'||p.wifi.pass))showQR(p,qrTask);
+}
+async function showQR(p,task){
+  try{
+    const url=await QRCode.toDataURL(wifiSegments(p.wifi),{width:304,margin:4,errorCorrectionLevel:'M'});
+    if(task!==qrTask||!dialog.open)return;
+    const area=$('#qr-area');area.innerHTML='<img class="qr" width="304" height="304" alt="와이파이 연결 QR 코드"><p class="subtle">다른 휴대폰의 카메라로 스캔하세요. 이 QR에는 접속 정보가 들어 있어요.</p><div class="actions">'+btn('QR 이미지 공유','qr-share',{cls:'secondary'})+'<a class="button secondary" id="qr-download" download="wifi-qr.png">PNG 저장</a></div>';
+    area.querySelector('img').src=url;$('#qr-download').href=url;state.qr=url;
+  }catch{if(task===qrTask&&dialog.open)$('#qr-area').textContent='QR을 만들지 못했어요. 네트워크 이름과 비밀번호를 확인하세요.'}
+}
+function shareOptions(p,k){
+  const keys=k==='all'?['address','wifi',...Object.keys(TOILETS)]:k==='toilet'?Object.keys(TOILETS):[k], rows=[];
+  for(const key of keys){
+    if(!has(p,key))continue;
+    const check=(v,label,on=false,secret=false)=>'<label><input type="checkbox" value="'+v+'"'+(on?' checked':'')+(secret?' data-private disabled':'')+'>'+label+'</label>';
+    if(key==='address')rows.push(check('address','주소와 지도 링크',true));
+    if(key==='wifi'){rows.push(check('wifi','와이파이 이름',true));if(p.wifi.pass)rows.push(check('wifi-secret','와이파이 비밀번호',false,true));}
+    if(Object.hasOwn(TOILETS,key)){if(p.toilets[key].loc)rows.push(check(key,INFO[key]+' 위치',true));if(p.toilets[key].pass)rows.push(check(key+'-secret',INFO[key]+' 비밀번호',false,true));}
+  }
+  return rows;
+}
+function shareView(p,k='all'){
+  const rows=shareOptions(p,k);
+  modal('공유할 정보 선택',mini(p)+'<div class="checks"><label><input type="checkbox" id="share-date" checked>마지막 확인일</label>'+(rows.some(r=>r.includes('data-private'))?'<label><input type="checkbox" id="allow-secret">매장이 공유를 허용한 비밀번호만 포함할게요</label>':'')+'<div class="checks" id="share-fields">'+rows.join('')+'</div></div><pre class="preview" id="share-preview"></pre><div class="actions">'+btn('카카오톡 공유','kakao',{cls:'primary'})+btn('문자 보내기','sms',{cls:'secondary'})+btn('내용 복사','share-copy',{cls:'secondary'})+'</div><p class="subtle">카카오톡은 휴대폰 공유창에서 직접 선택하세요. 이미 보낸 메시지에는 나중에 바꾼 내용이 반영되지 않아요.</p>',{id:p.id,part:k,view:'share'});updateShare();
+}
+function updateShare(){
+  const p=byId(state.id), permit=$('#allow-secret')?.checked;
+  $$('[data-private]',body).forEach(el=>{el.disabled=!permit;if(!permit)el.checked=false});
+  const sel=new Set($$('#share-fields input:checked',body).map(x=>x.value)), lines=['[단골수첩] '+p.name];
+  if(sel.has('address'))lines.push('주소: '+p.address,mapUrl(p));
+  if(sel.has('wifi'))lines.push('와이파이: '+p.wifi.ssid);
+  if(sel.has('wifi-secret')){if(!sel.has('wifi'))lines.push('와이파이: '+p.wifi.ssid);lines.push('와이파이 비밀번호: '+p.wifi.pass)}
+  for(const t of Object.keys(TOILETS)){if(sel.has(t))lines.push(TOILETS[t]+' 화장실 위치: '+p.toilets[t].loc);if(sel.has(t+'-secret'))lines.push(TOILETS[t]+' 화장실 비밀번호: '+p.toilets[t].pass)}
+  if($('#share-date').checked)lines.push('마지막 확인: '+(p.checked||'기록 없음'));
+  $('#share-preview').textContent=lines.join('\n');return lines.join('\n');
+}
+async function copy(value,done){
+  if(navigator.clipboard&&isSecureContext)try{await navigator.clipboard.writeText(value);announce(done||'복사했어요.');return true}catch{}
+  const area=document.createElement('textarea');area.value=value;area.setAttribute('readonly','');area.className='copy-area';area.setAttribute('aria-label','복사할 내용');(dialog.open?body:document.body).append(area);area.select();
+  try{if(document.execCommand('copy')){area.remove();announce(done||'복사했어요.');return true}}catch{}
+  announce('선택된 내용을 직접 복사하세요.');return false;
+}
+async function shareText(value){if(navigator.share)try{await navigator.share({text:value});return}catch(e){if(e.name==='AbortError')return} await copy(value,'내용을 복사했어요. 카카오톡 대화창에 붙여넣으세요.')}
+async function shareQR(){
+  if(!state.qr)return;
+  const bytes=Uint8Array.from(atob(state.qr.split(',')[1]),s=>s.charCodeAt(0));
+  const file=new File([bytes],'wifi-qr.png',{type:'image/png'});
+  if(navigator.canShare?.({files:[file]}))try{await navigator.share({files:[file]});return}catch(e){if(e.name==='AbortError')return}
+  $('#qr-download').click();announce('PNG를 저장했어요. 카카오톡이나 문자에 첨부하세요.');
+}
+function actionFrom(e){return e.target.closest('button[data-action]')}
+search.addEventListener('input',()=>{filterLetter='';render()});
+search.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){const b=$('#results [data-action="quick"]'); if(b&&$('#count').textContent==='1곳'&&(parseQuery(search.value).info||info!=='all')){e.preventDefault();b.click()}}});
+dialog.addEventListener('close',()=>{if(dialog.open)return;++qrTask;state={};body.replaceChildren();if(dialog.contains(toast)){document.body.append(toast);toast.textContent=''}});
+dialog.addEventListener('click',e=>{if(e.target===dialog){const rect=dialog.getBoundingClientRect();if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom)dialog.close()}});
+document.addEventListener('submit',e=>{if(e.target.id==='editor'){e.preventDefault();saveForm(e.target)}});
+document.addEventListener('change',e=>{if(state.view==='share'&&body.contains(e.target))updateShare();if(state.view==='editor'&&e.target.name==='mode')fixMode()});
+document.addEventListener('click',async e=>{
+  const b=actionFrom(e);if(!b)return;
+  const {action:a,val:v,id}=b.dataset, p=byId(id||state.id);
+  if(a==='add')editor();
+  if(a==='category'){category=v;filterLetter='';render();$('#categoryFilters [data-val="'+v+'"]')?.focus()}
+  if(a==='info-filter'){const parsed=parseQuery(search.value);if(parsed.info)search.value=parsed.q;info=v;filterLetter='';render();$('#infoFilters [data-val="'+v+'"]')?.focus()}
+  if(a==='favorites'){favorites=!favorites;filterLetter='';render()}
+  if(a==='index'){const old=$('#index').scrollLeft;filterLetter=v==='all'?'':v;render();$('#index').scrollLeft=old;$('#index [data-val="'+v+'"]')?.focus({preventScroll:true})}
+  if(a==='reset'){category=info='all';filterLetter='';favorites=false;search.value='';render();search.focus()}
+  if(a==='favorite'&&p){if(persist(places.map(x=>x.id===p.id?{...x,favorite:!x.favorite}:x)))announce(p.favorite?'즐겨찾기를 해제했어요.':'즐겨찾기에 넣었어요.')}
+  if(a==='quick'&&p)quick(p,v);
+  if(a==='edit'&&p)editor(p,v||'all');
+  if(a==='close')dialog.close();
+  if(a==='back'){if(p&&state.part!=='all')quick(p,state.part);else dialog.close()}
+  if(a==='checked'&&p){if(persist(places.map(x=>x.id===p.id?{...x,checked:dateKey()}:x))){quick(byId(p.id),state.part);announce('마지막 확인일을 오늘로 갱신했어요.')}}
+  if(a==='remove'&&p){modal('장소를 삭제할까요?','<p>'+esc(p.name)+'의 저장 정보가 이 브라우저에서 삭제됩니다.</p><div class="actions">'+btn('돌아가기','edit',{id:p.id,cls:'secondary'})+btn('삭제','remove-confirm',{id:p.id,cls:'danger'})+'</div>',{view:'remove',id:p.id});}
+  if(a==='remove-confirm'&&p){if(persist(places.filter(x=>x.id!==p.id))){dialog.close();announce('장소를 삭제했어요.')}}
+  if(a==='reveal'&&p){const item=$('[data-secret="'+v+'"]',body);const showing=item.hidden;item.textContent=showing?(v==='wifi'?p.wifi.pass:p.toilets[v].pass):'';item.hidden=!showing;b.textContent=showing?'비밀번호 숨기기':'비밀번호 보기';b.setAttribute('aria-expanded',showing);}
+  if(a==='copy'&&p)copy({address:p.address,ssid:p.wifi.ssid,'wifi-pass':p.wifi.pass}[v]);
+  if(a==='share'&&p)shareView(p,v||'all');
+  if(a==='share-copy')copy(updateShare());
+  if(a==='kakao')shareText(updateShare());
+  if(a==='sms'){const sep=/iPad|iPhone|iPod/.test(navigator.userAgent)||(/Mac/.test(navigator.platform)&&navigator.maxTouchPoints>1)?'&':'?';const val=updateShare(); if(!/Android|iPad|iPhone|iPod|Mobile/i.test(navigator.userAgent)&&sep!=='&'){copy(val,'문자 내용을 복사했어요. 문자 앱에 붙여넣으세요.');}else location.href='sms:'+sep+'body='+encodeURIComponent(val);}
+  if(a==='qr-share'&&window.confirm('이 QR에는 와이파이 접속 정보가 들어 있어요. 매장이 공유를 허용한 QR인가요?'))shareQR();
+});
+icons();render();if(loadFailed)announce('저장된 정보를 읽지 못했어요. 기존 데이터는 덮어쓰지 않았어요.');
+if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol))navigator.serviceWorker.register('./sw.js').catch(()=>{});
+}

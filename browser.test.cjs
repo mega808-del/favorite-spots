@@ -1,0 +1,52 @@
+'use strict';
+const {spawn}=require('node:child_process'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),a=require('node:assert/strict');
+const origin='http://localhost:8797';
+const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'favorite-spots-qa-'));
+const chrome=spawn('C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',['--headless=new','--remote-debugging-port=0','--user-data-dir='+tmp,'--no-first-run','--disable-extensions','about:blank'],{stdio:'ignore',windowsHide:true});
+const web=spawn(process.execPath,['server.cjs'],{env:{...process.env,PORT:'8797'},stdio:'ignore',windowsHide:true});
+let sock;
+async function retry(fn){for(let n=0;n<90;n++){try{const r=await fn();if(r)return r}catch{}await new Promise(r=>setTimeout(r,150))}throw Error('Readiness timeout')}
+async function main(){
+await retry(async()=>(await fetch(origin)).ok);
+const port=await retry(()=>fs.readFileSync(path.join(tmp,'DevToolsActivePort'),'utf8').split('\n')[0]);
+const tabs=await (await fetch('http://127.0.0.1:'+port+'/json')).json();
+sock=new WebSocket(tabs.find(t=>t.type==='page').webSocketDebuggerUrl);
+await new Promise((resolve,reject)=>{sock.addEventListener('open',resolve,{once:true});sock.addEventListener('error',reject,{once:true})});
+let id=0;const pending=new Map();
+sock.addEventListener('message',e=>{const m=JSON.parse(e.data);if(pending.has(m.id)){const [resolve,reject]=pending.get(m.id);pending.delete(m.id);m.error?reject(m.error):resolve(m.result)}});
+const c=(method,params={})=>new Promise((resolve,reject)=>{pending.set(++id,[resolve,reject]);sock.send(JSON.stringify({id,method,params}))});
+const run=async(fn)=>{const r=await c('Runtime.evaluate',{expression:'('+fn.toString()+')()',awaitPromise:true,returnByValue:true,userGesture:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result.value};
+await c('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+await c('Page.navigate',{url:origin});
+await retry(()=>run(()=>!!document.querySelector('#results .empty')));
+const results=await run(async()=>{
+const q=s=>document.querySelector(s), click=s=>{const el=q(s);if(!el)throw Error('Missing '+s);el.click()}, input=(s,v)=>{const el=q(s);el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}))};
+const expect=(v,m)=>{if(!v)throw Error(m)};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const close=async()=>{click('dialog [data-action=close]');await sleep(45)};
+function add(n,addr,ssid,pass){
+click('header .add');input('[name=name]',n);input('[name=address]',addr);input('[name=ssid]',ssid);input('[name=wifiPass]',pass);input('[name=menLoc]','2층 오른쪽');input('[name=menPass]','0123');input('[name=womenLoc]','3층 왼쪽');input('[name=womenPass]','0042');input('[name=sharedLoc]','1층');input('[name=sharedPass]','0011');
+q('#editor [name=today]').checked=false;input('[name=checked]','2025-12-03');q('#editor').requestSubmit();
+}
+add('그린카페','서울 테스트로 5','그린;WiFi','old:test12');await sleep(45);add('Blue Room','서울 테스트로 9','BlueGuest','blue1234');await sleep(45);
+expect(q('#count').textContent==='2곳','two places saved');expect(document.body.scrollWidth<=390,'mobile overflows');
+click('#index [data-val=B]');expect(q('.card h3').textContent==='Blue Room'&&q('#count').textContent==='1곳','English index');
+input('#search','ㄱㄹㅋㅍ 와이파이');expect(q('.card h3').textContent==='그린카페','Hangul initial search');expect(!q('.card [data-val=address]')&&q('.card [data-val=wifi]'),'selected info only');expect(q('.card .stale').textContent==='오래된 정보','old badge');
+const payloads=[];const before=QRCode.toDataURL;QRCode.toDataURL=(data,...rest)=>{payloads.push(new TextDecoder().decode(data[0].data));return before(data,...rest)};
+q('#search').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));await sleep(160);expect(q('.qr')?.src.startsWith('data:image/png'),'QR generated');const img=q('.qr').src;
+click('dialog [data-action=edit]');input('[name=wifiPass]','new;value999');q('#editor').requestSubmit();await sleep(160);expect(q('.qr')?.src!==img,'QR updated');expect(payloads[0].includes('old\\:test12')&&payloads[1].includes('new\\;value999'),'old and new QR payloads');expect(!q('.card .stale'),'check date renewed');
+Object.defineProperty(navigator,'share',{value:async args=>window.__shared=args,configurable:true});
+click('dialog [data-action=share]');expect(!q('#share-preview').textContent.includes('new;value999')&&q('[value=wifi-secret]').disabled,'default secrets excluded');click('#allow-secret');click('[value=wifi-secret]');click('dialog [data-action=kakao]');await sleep(40);expect(window.__shared.text.includes('new;value999')&&!window.__shared.text.includes('서울 테스트로'),'selective native sharing');
+await close();input('#search','그린카페 남자 화장실');click('.card [data-val=men]');expect(!q('[data-secret=men]').textContent&&!q('[data-secret=women]'),'default hidden and men only');click('[data-action=reveal]');expect(q('[data-secret=men]').textContent==='0123','leading zeros kept');click('dialog [data-action=edit]');input('[name=menPass]','0007');q('#editor').requestSubmit();click('[data-action=reveal]');expect(q('[data-secret=men]').textContent==='0007','toilet quick update');
+await close();input('#search','그린카페 주소');click('.card [data-val=address]');expect(q('dialog a[href^="https://map.kakao.com/"]').href.includes(encodeURIComponent('서울 테스트로 5')),'map URL');expect(!!q('dialog [data-val=address][data-action=copy]'),'address copy');
+await close();click('.card [data-action=edit]');input('[name=name]','새 이름');q('#editor').requestSubmit();await sleep(40);input('#search','새 이름');expect(q('.card h3').textContent==='새 이름','renamed and searchable');return 'mobile flow passed';
+});
+console.log(results);
+await c('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
+await c('Page.reload',{ignoreCache:true});
+await retry(()=>run(()=>document.querySelector('#count')?.textContent==='2곳'));
+const desktop=await run(()=>{const saved=JSON.parse(localStorage.getItem('favorite-spots.v1'));return {fits:document.body.scrollWidth<=1280,places:saved.length,name:saved[0].name,wm:saved[0].toilets.women.pass,w:saved[0].wifi.pass,m:saved[0].toilets.men.pass}});
+a.deepEqual(desktop,{fits:true,places:2,name:'새 이름',wm:'0042',w:'new;value999',m:'0007'});
+console.log('desktop reload and persisted updates passed');
+}
+main().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>{sock?.close();web.kill();chrome.kill()});
